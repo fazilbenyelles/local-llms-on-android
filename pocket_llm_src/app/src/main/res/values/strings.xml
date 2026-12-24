@@ -24,7 +24,7 @@
     <string name="agent_skill_catalog_license_unspecified">not specified; check the source repository</string>
     <string name="agent_skill_import_url">Import from HTTPS URL</string>
     <string name="agent_skill_import">Import</string>
-    <string name="agent_skill_import_notice">Review a skill's source before importing. Only its text instructions are used; scripts are never executed.</string>
+    <string name="agent_skill_import_notice">Review a skill\'s source before importing. Only its text instructions are used; scripts are never executed.</string>
     <string name="agent_skill_url_hint">https://…/SKILL.md (raw file URL)</string>
     <string name="agent_skill_url_required">Enter a skill name and HTTPS URL.</string>
     <string name="agent_skill_imported">Skill imported. Enable it in the library when ready.</string>
