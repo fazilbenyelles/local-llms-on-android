@@ -854,7 +854,7 @@ class PersistentChatController(
                     history = history,
                     modelInstruction = listOf(
                         request.modelInstruction,
-                        agent.systemInstruction(webFeatureEnabled = webFeature != null),
+                        agent.systemInstruction(webSearchEnabled = webFeature != null),
                         AgentSkillStore(appContext).enabledInstructions(),
                         webFeature?.systemInstruction
                     ).filterNotNull()

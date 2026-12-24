@@ -54,7 +54,7 @@ internal class LocalAgentFeature(
             require(arguments.length() == 0) { "The ${call.name} tool does not accept arguments." }
         }
         return when (call.name) {
-            "list_available_models" -> ModelDescriptor.all
+            "list_available_models" -> ModelRegistry.all
                 .filterNot { it is ImageGenSpec }
                 .joinToString("\n") { "- ${it.displayName}" }
                 .ifBlank { "No chat models are available." }
