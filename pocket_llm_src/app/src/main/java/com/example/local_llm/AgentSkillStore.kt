@@ -86,7 +86,8 @@ class AgentSkillStore(context: Context) {
     suspend fun refresh(id: String): AgentSkill {
         val skill = load().firstOrNull { it.id == id && it.sourceUrl != null }
             ?: error("This skill has no refreshable source URL.")
-        val refreshed = skill.copy(instructions = AgentSkillCatalogClient.fetch(skill.sourceUrl))
+        val sourceUrl = requireNotNull(skill.sourceUrl)
+        val refreshed = skill.copy(instructions = AgentSkillCatalogClient.fetch(sourceUrl))
         require(refreshed.instructions.length <= 8_000) { "Imported skills must contain at most 8,000 characters." }
         saveCustom(load().filterNot(AgentSkill::builtIn).map { if (it.id == id) refreshed else it })
         return refreshed
