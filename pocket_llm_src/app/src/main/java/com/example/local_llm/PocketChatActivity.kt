@@ -6037,12 +6037,102 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
             .setTitle(R.string.agent_skill_add)
             .setItems(arrayOf(
                 getString(R.string.agent_skill_create_custom),
+                getString(R.string.agent_skill_browse_catalog),
                 getString(R.string.agent_skill_import_url)
             )) { _, index ->
-                if (index == 0) showCreateAgentSkillDialog() else showImportAgentSkillDialog()
+                when (index) {
+                    0 -> showCreateAgentSkillDialog()
+                    1 -> showAgentSkillCatalogDialog()
+                    else -> showImportAgentSkillDialog()
+                }
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
+    }
+
+    private fun showAgentSkillCatalogDialog() {
+        showTransientMessage(getString(R.string.agent_skill_catalog_loading))
+        lifecycleScope.launch {
+            runCatching { AgentSkillStore(this@PocketChatActivity).catalogEntries() }
+                .onSuccess { entries ->
+                    if (entries.isEmpty()) {
+                        showTransientMessage(getString(R.string.agent_skill_catalog_empty))
+                        return@onSuccess
+                    }
+                    MaterialAlertDialogBuilder(this@PocketChatActivity)
+                        .setTitle(R.string.agent_skill_catalog_title)
+                        .setItems(entries.map(AgentSkillCatalogEntry::name).toTypedArray()) { _, index ->
+                            previewAgentSkillCatalogEntry(entries[index])
+                        }
+                        .setNegativeButton(R.string.cancel, null)
+                        .show()
+                }
+                .onFailure { error ->
+                    showTransientMessage(error.message ?: getString(R.string.agent_skill_catalog_failed))
+                }
+        }
+    }
+
+    private fun previewAgentSkillCatalogEntry(entry: AgentSkillCatalogEntry) {
+        showTransientMessage(getString(R.string.agent_skill_catalog_loading))
+        lifecycleScope.launch {
+            runCatching { AgentSkillStore(this@PocketChatActivity).previewCatalogSkill(entry) }
+                .onSuccess { preview ->
+                    val licenseUrl = if (preview.license?.contains("LICENSE.txt", ignoreCase = true) == true) {
+                        "\n${preview.sourceUrl.substringBeforeLast('/')}/LICENSE.txt"
+                    } else {
+                        ""
+                    }
+                    val content = LinearLayout(this@PocketChatActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(20), dp(8), dp(20), dp(8))
+                        addView(TextView(this@PocketChatActivity).apply {
+                            text = preview.description
+                            textSize = 16f
+                        })
+                        addView(TextView(this@PocketChatActivity).apply {
+                            text = getString(
+                                R.string.agent_skill_catalog_license,
+                                preview.license ?: getString(R.string.agent_skill_catalog_license_unspecified)
+                            ) + licenseUrl + "\n${preview.sourceUrl}"
+                            textSize = 14f
+                            autoLinkMask = android.text.util.Linkify.WEB_URLS
+                        }, LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { topMargin = dp(12) })
+                        addView(TextView(this@PocketChatActivity).apply {
+                            text = preview.instructions
+                            textSize = 14f
+                        }, LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { topMargin = dp(12) })
+                    }
+                    val scrollView = android.widget.ScrollView(this@PocketChatActivity).apply {
+                        addView(content)
+                    }
+                    MaterialAlertDialogBuilder(this@PocketChatActivity)
+                        .setTitle(preview.name)
+                        .setMessage(R.string.agent_skill_catalog_preview_notice)
+                        .setView(scrollView)
+                        .setNegativeButton(R.string.cancel, null)
+                        .setPositiveButton(R.string.agent_skill_import) { _, _ ->
+                            runCatching {
+                                AgentSkillStore(this@PocketChatActivity).installCatalogSkill(preview)
+                            }.onSuccess {
+                                showTransientMessage(getString(R.string.agent_skill_imported))
+                                showAgentLibraryDialog()
+                            }.onFailure { error ->
+                                showTransientMessage(error.message ?: getString(R.string.agent_skill_import_failed))
+                            }
+                        }
+                        .show()
+                }
+                .onFailure { error ->
+                    showTransientMessage(error.message ?: getString(R.string.agent_skill_catalog_failed))
+                }
+        }
     }
 
     private fun showCreateAgentSkillDialog() {

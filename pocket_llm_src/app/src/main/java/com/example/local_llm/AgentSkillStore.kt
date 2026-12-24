@@ -14,6 +14,16 @@ data class AgentSkill(
     val sourceUrl: String? = null
 )
 
+data class AgentSkillCatalogEntry(val name: String)
+
+data class AgentSkillPreview(
+    val name: String,
+    val description: String,
+    val license: String?,
+    val instructions: String,
+    val sourceUrl: String
+)
+
 class AgentSkillStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -70,14 +80,59 @@ class AgentSkillStore(context: Context) {
 
     suspend fun importFromUrl(name: String, url: String): AgentSkill {
         val content = AgentSkillCatalogClient.fetch(url)
+        val parsed = AgentSkillDocumentParser.parse(content)
         val cleanName = name.trim()
         require(cleanName.length in 1..60) { "Skill names must contain 1 to 60 characters." }
-        require(content.length in 1..8_000) { "Imported skills must contain 1 to 8,000 characters." }
+        val instructions = parsed?.instructions ?: content
+        require(instructions.length in 1..8_000) { "Imported skills must contain 1 to 8,000 characters." }
         val skill = AgentSkill(
             id = "imported_${java.util.UUID.randomUUID()}",
             name = cleanName,
-            instructions = content,
+            instructions = instructions,
+            enabled = false,
             sourceUrl = url
+        )
+        saveCustom(load().filterNot(AgentSkill::builtIn) + skill)
+        return skill
+    }
+
+    suspend fun catalogEntries(): List<AgentSkillCatalogEntry> =
+        AgentSkillCatalogClient.catalogEntries()
+
+    suspend fun previewCatalogSkill(entry: AgentSkillCatalogEntry): AgentSkillPreview {
+        require(entry.name.matches(CATALOG_SKILL_NAME)) { "Invalid catalog skill name." }
+        val url = "$CATALOG_SKILL_BASE/${entry.name}/SKILL.md"
+        val document = AgentSkillDocumentParser.parse(AgentSkillCatalogClient.fetch(url))
+            ?: error("This catalog entry is not a valid Agent Skill document.")
+        require(document.name == entry.name) {
+            "The skill name in its metadata does not match the catalog entry."
+        }
+        require(document.instructions.length in 1..8_000) {
+            "Imported skills must contain 1 to 8,000 characters."
+        }
+        return AgentSkillPreview(
+            name = document.name,
+            description = document.description,
+            license = document.license,
+            instructions = document.instructions,
+            sourceUrl = url
+        )
+    }
+
+    fun installCatalogSkill(preview: AgentSkillPreview): AgentSkill {
+        require(preview.name.matches(CATALOG_SKILL_NAME)) { "Invalid skill name." }
+        require(preview.sourceUrl == "$CATALOG_SKILL_BASE/${preview.name}/SKILL.md") {
+            "Catalog skills must use their verified source URL."
+        }
+        require(preview.instructions.length in 1..8_000) {
+            "Imported skills must contain 1 to 8,000 characters."
+        }
+        val skill = AgentSkill(
+            id = "imported_${java.util.UUID.randomUUID()}",
+            name = preview.name,
+            instructions = preview.instructions,
+            enabled = false,
+            sourceUrl = preview.sourceUrl
         )
         saveCustom(load().filterNot(AgentSkill::builtIn) + skill)
         return skill
@@ -87,7 +142,10 @@ class AgentSkillStore(context: Context) {
         val skill = load().firstOrNull { it.id == id && it.sourceUrl != null }
             ?: error("This skill has no refreshable source URL.")
         val sourceUrl = requireNotNull(skill.sourceUrl)
-        val refreshed = skill.copy(instructions = AgentSkillCatalogClient.fetch(sourceUrl))
+        val content = AgentSkillCatalogClient.fetch(sourceUrl)
+        val refreshed = skill.copy(
+            instructions = AgentSkillDocumentParser.parse(content)?.instructions ?: content
+        )
         require(refreshed.instructions.length <= 8_000) { "Imported skills must contain at most 8,000 characters." }
         saveCustom(load().filterNot(AgentSkill::builtIn).map { if (it.id == id) refreshed else it })
         return refreshed
@@ -112,8 +170,104 @@ class AgentSkillStore(context: Context) {
         prefs.edit().putString(KEY_CUSTOM, json.toString()).apply()
     }
 
+    internal data class ParsedAgentSkillDocument(
+        val name: String,
+        val description: String,
+        val license: String?,
+        val instructions: String
+    )
+
+    internal object AgentSkillDocumentParser {
+        fun parse(content: String): ParsedAgentSkillDocument? {
+            val lines = content.trimStart().lines()
+            if (lines.firstOrNull()?.trim() != "---") return null
+            val end = lines.drop(1).indexOfFirst { it.trim() == "---" }
+            require(end >= 0) { "The Agent Skill frontmatter is not closed." }
+            val metadataLines = lines.subList(1, end + 1)
+            val metadata = mutableMapOf<String, String>()
+            var index = 0
+            while (index < metadataLines.size) {
+                val line = metadataLines[index]
+                val field = FRONTMATTER_FIELD.matchEntire(line)
+                if (field == null) {
+                    index++
+                    continue
+                }
+                val key = field.groupValues[1]
+                val rawValue = field.groupValues[2].trim()
+                if (rawValue.matches(Regex("[|>][+-]?"))) {
+                    val block = mutableListOf<String>()
+                    index++
+                    while (index < metadataLines.size &&
+                        (metadataLines[index].isBlank() || metadataLines[index].firstOrNull()?.isWhitespace() == true)
+                    ) {
+                        block += metadataLines[index].trim()
+                        index++
+                    }
+                    metadata[key] = if (rawValue.startsWith("|")) block.joinToString("\n").trim()
+                    else block.joinToString(" ").trim()
+                    continue
+                }
+                metadata[key] = parseScalar(rawValue)
+                index++
+            }
+
+            val name = metadata["name"]?.trim().orEmpty()
+            val description = metadata["description"]?.trim().orEmpty()
+            require(
+                name.length in 1..64 &&
+                    name.all { it == '-' || it.isLetterOrDigit() && it.isLowerCase() } &&
+                    !name.startsWith('-') &&
+                    !name.endsWith('-') &&
+                    "--" !in name
+            ) { "The Agent Skill name must be lowercase alphanumeric words separated by single hyphens." }
+            require(description.length in 1..1_024) {
+                "Agent Skill descriptions must contain 1 to 1,024 characters."
+            }
+            val instructions = lines.drop(end + 2).joinToString("\n").trim()
+            require(instructions.isNotBlank()) { "The Agent Skill instructions are empty." }
+            return ParsedAgentSkillDocument(
+                name = name,
+                description = description,
+                license = metadata["license"]?.trim()?.takeIf(String::isNotEmpty),
+                instructions = instructions
+            )
+        }
+
+        private fun parseScalar(value: String): String {
+            if (value.length >= 2 && value.first() == '\'' && value.last() == '\'') {
+                return value.substring(1, value.lastIndex).replace("''", "'")
+            }
+            if (value.length >= 2 && value.first() == '"' && value.last() == '"') {
+                return value.substring(1, value.lastIndex)
+                    .replace("\\\"", "\"")
+                    .replace("\\\\", "\\")
+                    .replace("\\n", "\n")
+            }
+            return value.substringBefore(" #").trim()
+        }
+
+        private val FRONTMATTER_FIELD = Regex("^([A-Za-z][A-Za-z0-9_-]*):[ \\t]*(.*)$")
+    }
+
     private object AgentSkillCatalogClient {
-        suspend fun fetch(rawUrl: String): String =
+        suspend fun catalogEntries(): List<AgentSkillCatalogEntry> {
+            val response = fetch(CATALOG_API_URL, maxBytes = MAX_CATALOG_BYTES)
+            val items = JSONArray(response)
+            return (0 until items.length())
+                .mapNotNull { index ->
+                    val item = items.optJSONObject(index) ?: return@mapNotNull null
+                    val name = item.optString("name")
+                    if (item.optString("type") == "dir" && name.matches(CATALOG_SKILL_NAME)) {
+                        AgentSkillCatalogEntry(name)
+                    } else {
+                        null
+                    }
+                }
+                .sortedBy(AgentSkillCatalogEntry::name)
+        }
+
+        suspend fun fetch(rawUrl: String, maxBytes: Int = MAX_CONTENT_BYTES): String =
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 var url = java.net.URL(rawUrl.trim())
                 repeat(MAX_REDIRECTS + 1) { redirect ->
@@ -154,8 +308,8 @@ class AgentSkillStore(context: Context) {
                             while (true) {
                                 val count = input.read(buffer)
                                 if (count < 0) break
-                                require(output.size() + count <= MAX_CONTENT_BYTES) {
-                                    "The skill file exceeds 8,000 bytes."
+                                require(output.size() + count <= maxBytes) {
+                                    "The downloaded file exceeds the allowed size."
                                 }
                                 output.write(buffer, 0, count)
                             }
@@ -172,13 +326,19 @@ class AgentSkillStore(context: Context) {
 
         private const val MAX_REDIRECTS = 3
         private const val MAX_CONTENT_BYTES = 8_000
+        private const val MAX_CATALOG_BYTES = 128_000
         private const val TIMEOUT_MILLIS = 10_000
+        private const val CATALOG_API_URL =
+            "https://api.github.com/repos/anthropics/skills/contents/skills"
     }
 
     companion object {
         private const val PREFS = "pocket_agent_skills"
         private const val KEY_CUSTOM = "custom_skills"
         private const val KEY_DISABLED = "disabled_built_in_skills"
+        private const val CATALOG_SKILL_BASE =
+            "https://raw.githubusercontent.com/anthropics/skills/main/skills"
+        private val CATALOG_SKILL_NAME = Regex("[a-z0-9]+(?:-[a-z0-9]+)*")
         private val builtInSkills = listOf(
             AgentSkill(
                 "multi_step_planning",
