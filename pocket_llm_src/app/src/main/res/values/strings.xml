@@ -7,6 +7,9 @@
     <string name="change_model_button">Change Models</string>
     <string name="enter_your_prompt">Type your message</string>
     <string name="send">Send</string>
+    <string name="agent_mode">Agent</string>
+    <string name="agent_mode_enabled">Agent mode enabled</string>
+    <string name="agent_model_unsupported">Agent mode needs a model with native tool calling, such as a compatible LiteRT model.</string>
     <string name="tokens_per_second_format">%1$.1f tok/s</string>
     <string name="stop">Stop</string>
     <string name="voice_input">Voice input</string>

@@ -569,6 +569,24 @@
                             android:visibility="gone" />
 
                         <com.google.android.material.button.MaterialButton
+                            android:id="@+id/agentModeButton"
+                            style="@style/InputToolButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="32dp"
+                            android:layout_marginStart="4dp"
+                            android:contentDescription="@string/agent_mode"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:paddingHorizontal="10dp"
+                            android:text="@string/agent_mode"
+                            android:textSize="12.5sp"
+                            app:cornerRadius="8dp"
+                            app:icon="@drawable/ic_sparkle_20"
+                            app:iconPadding="4dp"
+                            app:iconSize="18dp"
+                            app:strokeWidth="0dp" />
+
+                        <com.google.android.material.button.MaterialButton
                             android:id="@+id/webSearchButton"
                                         style="@style/InputToolButton"
                             android:layout_width="wrap_content"

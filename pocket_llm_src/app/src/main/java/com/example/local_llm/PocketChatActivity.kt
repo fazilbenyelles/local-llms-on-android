@@ -264,6 +264,7 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
     private lateinit var sendButton: Button
     private lateinit var imageModePanel: View
     private lateinit var webSearchButton: MaterialButton
+    private lateinit var agentModeButton: MaterialButton
     private lateinit var createImageModeButton: MaterialButton
     private lateinit var imageModelChip: MaterialButton
     private lateinit var refinePromptButton: MaterialButton
@@ -617,6 +618,16 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
         attachmentButton = findViewById(R.id.attachmentButton)
         imageModePanel = findViewById(R.id.imageModePanel)
         webSearchButton = findViewById(R.id.webSearchButton)
+        agentModeButton = findViewById(R.id.agentModeButton)
+        agentModeButton.setOnClickListener {
+            if (!agentModeEnabled && chatController?.supportsNativeToolCalling() != true) {
+                showTransientMessage(getString(R.string.agent_model_unsupported))
+                return@setOnClickListener
+            }
+            agentModeEnabled = !agentModeEnabled
+            updateAgentModeButton()
+        }
+        updateAgentModeButton()
         // Web search is a Pro feature: the free build has no implementation, so hide the chip.
         webSearchButton.visibility = if (WebSearchFeature.isAvailable) View.VISIBLE else View.GONE
         webSearchButton.setOnClickListener { onWebSearchChipClicked() }
@@ -1577,6 +1588,7 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
             return
         }
         val controller = chatController ?: return
+        controller.setLocalAgentEnabled(agentModeEnabled)
         if (isImagePreprocessingForSend || attachmentImportInProgress || audioPreparationJob?.isActive == true) {
             return
         }
@@ -3807,6 +3819,7 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
         }
         thinkingToggleContainer.visibility = if (state.supportsThinking) View.VISIBLE else View.GONE
         updateWebSearchButton()
+        updateAgentModeButton()
         updateChatGreeting(state)
         val gemmaDirectAvailable = isGemmaDirectImageInputAvailable()
         if (!gemmaDirectAvailable && currentImageInputMode == ImageInputMode.GEMMA_DIRECT) {
@@ -5745,6 +5758,7 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
     /** Finished-answer count when a web search answer was sent; null when no web search try is pending. */
     private var webSearchTryFrom: Int? = null
     private var webSearchTryStarted = false
+    private var agentModeEnabled = false
 
     /** Uses the web search try once the answer it was sent with finishes; a stopped or failed answer keeps it. */
     private fun settleWebSearchTry(state: ChatUiState) {
@@ -5856,6 +5870,21 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
         webSearchButton.compoundDrawablePadding = 0
         webSearchButton.text = label
         webSearchButton.contentDescription = getString(R.string.chat_chip_web)
+    }
+
+    private fun updateAgentModeButton() {
+        if (!::agentModeButton.isInitialized) return
+        val color = resolveThemeColor(
+            if (agentModeEnabled) R.attr.colorToolActive else R.attr.colorAssistantText
+        )
+        agentModeButton.setTextColor(color)
+        agentModeButton.iconTint = ColorStateList.valueOf(color)
+        agentModeButton.alpha =
+            if (chatController?.supportsNativeToolCalling() == false) 0.5f else 1f
+        agentModeButton.isSelected = agentModeEnabled
+        agentModeButton.contentDescription = getString(
+            if (agentModeEnabled) R.string.agent_mode_enabled else R.string.agent_mode
+        )
     }
 
     private fun onWebSearchChipClicked() {

@@ -47,6 +47,7 @@ class PersistentChatController(
         private const val MATH_MARKDOWN_UPDATE_CHAR_STEP = 180
         private const val MATH_MARKDOWN_UPDATE_MIN_INTERVAL_MS = 650L
         private const val MAX_SYNTHESIS_ROUNDS = 8
+        private const val MAX_LOCAL_AGENT_TOOL_ROUNDS = 3
         private const val TAG = "PersistentChatController"
         private const val COMPACTING_STATUS_TEXT = "Summarizing earlier messages to stay within the context…"
         private const val SUMMARY_FAILED_TEXT =
@@ -89,6 +90,7 @@ class PersistentChatController(
     private var initializationJob: Job? = null
     private var streamingAssistantTurn: ChatTurn? = null
     private var thinkingEnabled = false
+    private var localAgentEnabled = false
     private var contextUsageKey: List<Any?>? = null
     private var contextUsageTokens = 0
     private var contextBreakdown = ContextBreakdown()
@@ -203,6 +205,10 @@ class PersistentChatController(
 
     fun setThinkingEnabled(enabled: Boolean) {
         thinkingEnabled = enabled
+    }
+
+    fun setLocalAgentEnabled(enabled: Boolean) {
+        localAgentEnabled = enabled
     }
 
     fun isThinkingEnabled(): Boolean {
@@ -630,6 +636,7 @@ class PersistentChatController(
                             toolChoice = toolChoiceOverride,
                             parallelToolCalls = parallelToolCallsOverride,
                             allowWebTools = historyOverride == null && persistResult,
+                            allowLocalAgent = historyOverride == null && persistResult && localAgentEnabled,
                             templateKwargs = templateKwargs,
                             // API clients have already received what streamed, so it cannot be cut back.
                             maxOutputChars = OutputGuard.REPLY_MAX_CHARS.takeIf { historyOverride == null },
@@ -787,6 +794,14 @@ class PersistentChatController(
         onPartial: (BackendResponse) -> Unit
     ): BackendResponse {
         val context = request.attachmentContext
+        if (
+            request.allowLocalAgent &&
+            request.imageFilePaths.isEmpty() &&
+            request.nativeAudioInputs.isEmpty() &&
+            context == null
+        ) {
+            return executeWithLocalAgent(request, onPartial)
+        }
         if (shouldUseWebTools(request)) {
             return executeWithWebTools(request, onPartial)
         }
@@ -814,6 +829,73 @@ class PersistentChatController(
             return merged
         }
         return synthesizeAttachmentResults(request, results, context, onPartial)
+    }
+
+    private suspend fun executeWithLocalAgent(
+        request: InferenceRequest,
+        onPartial: (BackendResponse) -> Unit
+    ): BackendResponse {
+        require(backend.capabilities.supportsNativeToolCalling) {
+            "The selected model does not support native tool calling. Turn off Agent mode or select a compatible model."
+        }
+        val agent = LocalAgentFeature()
+        val webFeature = WebSearchFeature.instance?.takeIf {
+            request.allowWebTools && it.isUsable(appContext)
+        }
+        var history = request.history
+        val sources = webFeature?.createSourcesState()
+        repeat(MAX_LOCAL_AGENT_TOOL_ROUNDS + 1) { round ->
+            val canCallTools = round < MAX_LOCAL_AGENT_TOOL_ROUNDS
+            val response = streamReplyWithinBudget(
+                request.copy(
+                    history = history,
+                    modelInstruction = listOf(
+                        request.modelInstruction,
+                        agent.systemInstruction(webFeatureEnabled = webFeature != null),
+                        webFeature?.systemInstruction
+                    ).filterNotNull()
+                        .filter(String::isNotBlank).joinToString("\n\n"),
+                    tools = if (canCallTools) agent.tools + webFeature?.toolDefinitions.orEmpty() else emptyList()
+                ),
+                onPartial
+            )
+            if (response.toolCalls.isEmpty() || !canCallTools) {
+                val answer = response.text
+                return response.copy(text = answer + sources?.markdown(answer).orEmpty())
+            }
+
+            history = history + ChatTurn(
+                role = ChatRole.ASSISTANT,
+                text = response.text,
+                toolCalls = response.toolCalls
+            )
+            response.toolCalls.forEach { call ->
+                val webTool = webFeature?.toolDefinitions?.any { it.name == call.name } == true
+                setToolStatus(
+                    if (webTool) webFeature!!.statusForTool(call)
+                    else "Using ${call.name.replace('_', ' ')}…"
+                )
+                val result = withContext(Dispatchers.IO) {
+                    if (webTool) {
+                        val web = checkNotNull(webFeature)
+                        web.executeTool(appContext, call).also { toolResult ->
+                            sources?.collect(call, toolResult)
+                        }
+                    } else {
+                        agent.execute(call)
+                    }
+                }
+                history = history + ChatTurn(
+                    role = ChatRole.ASSISTANT,
+                    text = result,
+                    toolCallId = call.id,
+                    toolName = call.name,
+                    isToolResult = true
+                )
+            }
+            setToolStatus(null)
+        }
+        error("The local agent reached its tool-call limit.")
     }
 
     private fun shouldUseWebTools(request: InferenceRequest): Boolean {
