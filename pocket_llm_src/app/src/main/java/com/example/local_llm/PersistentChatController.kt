@@ -48,6 +48,7 @@ class PersistentChatController(
         private const val MATH_MARKDOWN_UPDATE_MIN_INTERVAL_MS = 650L
         private const val MAX_SYNTHESIS_ROUNDS = 8
         private const val MAX_LOCAL_AGENT_TOOL_ROUNDS = 3
+        private const val LOCAL_AGENT_SUBTASK_MAX_CHARS = 6_000
         private const val TAG = "PersistentChatController"
         private const val COMPACTING_STATUS_TEXT = "Summarizing earlier messages to stay within the context…"
         private const val SUMMARY_FAILED_TEXT =
@@ -637,6 +638,8 @@ class PersistentChatController(
                             parallelToolCalls = parallelToolCallsOverride,
                             allowWebTools = historyOverride == null && persistResult,
                             allowLocalAgent = historyOverride == null && persistResult && localAgentEnabled,
+                            localAgentSessionId = currentSessionId,
+                            localAgentAttachmentId = currentAttachmentContext?.attachmentId ?: activeAttachmentId,
                             templateKwargs = templateKwargs,
                             // API clients have already received what streamed, so it cannot be cut back.
                             maxOutputChars = OutputGuard.REPLY_MAX_CHARS.takeIf { historyOverride == null },
@@ -794,12 +797,7 @@ class PersistentChatController(
         onPartial: (BackendResponse) -> Unit
     ): BackendResponse {
         val context = request.attachmentContext
-        if (
-            request.allowLocalAgent &&
-            request.imageFilePaths.isEmpty() &&
-            request.nativeAudioInputs.isEmpty() &&
-            context == null
-        ) {
+        if (request.allowLocalAgent && request.imageFilePaths.isEmpty() && request.nativeAudioInputs.isEmpty()) {
             return executeWithLocalAgent(request, onPartial)
         }
         if (shouldUseWebTools(request)) {
@@ -838,7 +836,12 @@ class PersistentChatController(
         require(backend.capabilities.supportsNativeToolCalling) {
             "The selected model does not support native tool calling. Turn off Agent mode or select a compatible model."
         }
-        val agent = LocalAgentFeature()
+        val agent = LocalAgentFeature(
+            appContext,
+            request.localAgentSessionId,
+            request.localAgentAttachmentId,
+            modelDescriptor.displayName
+        )
         val webFeature = WebSearchFeature.instance?.takeIf {
             request.allowWebTools && it.isUsable(appContext)
         }
@@ -852,6 +855,7 @@ class PersistentChatController(
                     modelInstruction = listOf(
                         request.modelInstruction,
                         agent.systemInstruction(webFeatureEnabled = webFeature != null),
+                        AgentSkillStore(appContext).enabledInstructions(),
                         webFeature?.systemInstruction
                     ).filterNotNull()
                         .filter(String::isNotBlank).joinToString("\n\n"),
@@ -882,7 +886,23 @@ class PersistentChatController(
                             sources?.collect(call, toolResult)
                         }
                     } else {
-                        agent.execute(call)
+                        agent.execute(call) { task ->
+                            val childRequest = request.copy(
+                                history = listOf(ChatTurn(role = ChatRole.USER, text = task)),
+                                thinkingEnabled = false,
+                                modelInstruction =
+                                    "Work independently on this approved subtask. Return concise evidence and conclusions. " +
+                                        "You have no tools and must not claim to execute commands or modify files.",
+                                imageFilePaths = emptyList(),
+                                nativeAudioInputs = emptyList(),
+                                attachmentContext = null,
+                                tools = emptyList(),
+                                allowWebTools = false,
+                                allowLocalAgent = false,
+                                maxOutputChars = LOCAL_AGENT_SUBTASK_MAX_CHARS
+                            )
+                            streamReplyWithinBudget(childRequest) {}.text
+                        }
                     }
                 }
                 history = history + ChatTurn(

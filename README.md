@@ -112,7 +112,7 @@ Changes since v1.7.0:
 - 🗂️ **History:** Reopen or delete saved conversations in the Android app or browser.
 - 🎨 **Appearance:** Choose light, dark or system mode, six accent colors, six backgrounds, and the chat text size.
 - 🔐 **Privacy:** Keep inference and chat data on your phone, with no telemetry.
-- 🧪 **Agent mode (early experiment):** On supported LiteRT models, the selected local model can call bounded, read-only tools for model options and basic device details. It can use the existing web-search feature when you enable it, but it does not run shell commands or compile software.
+- 🧪 **Agent mode (early experiment):** On supported LiteRT models, the selected local model can use bounded read-only tools, search the active text/PDF attachment, and use web search when enabled. Long-press **Agent** to manage bundled skills, create personal prompt skills, or import/refresh/remove Markdown skills over HTTPS. A configurable OpenAI-compatible provider can handle one-shot subtasks after explicit per-request approval; only the approved task text is sent and the key is encrypted with Android Keystore. Provider quotas and model IDs are not hard-coded. This is not yet a Linux shell, isolated build environment, writable project workspace, or autonomous multi-agent runtime. agnes-ai.com's API compatibility was not verified; configure it only if its provider documents an OpenAI-compatible endpoint.
 
 ### Models and settings
 

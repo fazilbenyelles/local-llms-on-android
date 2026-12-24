@@ -11,6 +11,8 @@
         <exclude domain="file" path="asr/" />
         <!-- The Pro unlock is restored from Google Play, never from a backup. -->
         <exclude domain="sharedpref" path="pocket_pro.xml" />
+        <!-- The API-key ciphertext is bound to this install's Android Keystore key. -->
+        <exclude domain="sharedpref" path="pocket_agent_provider.xml" />
         <!-- Use <include> and <exclude> to control what is backed up.
         <include .../>
         <exclude .../>
@@ -23,5 +25,7 @@
         <exclude domain="file" path="asr/" />
         <!-- The Pro unlock is restored from Google Play, never from a backup. -->
         <exclude domain="sharedpref" path="pocket_pro.xml" />
+        <!-- The API-key ciphertext is bound to this install's Android Keystore key. -->
+        <exclude domain="sharedpref" path="pocket_agent_provider.xml" />
     </device-transfer>
 </data-extraction-rules>

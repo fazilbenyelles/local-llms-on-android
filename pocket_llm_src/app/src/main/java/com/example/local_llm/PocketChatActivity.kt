@@ -99,6 +99,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
@@ -627,6 +628,11 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
             agentModeEnabled = !agentModeEnabled
             updateAgentModeButton()
         }
+        agentModeButton.setOnLongClickListener {
+            showAgentManagerMenu()
+            true
+        }
+        observeAgentSubtaskApprovals()
         updateAgentModeButton()
         // Web search is a Pro feature: the free build has no implementation, so hide the chip.
         webSearchButton.visibility = if (WebSearchFeature.isAvailable) View.VISIBLE else View.GONE
@@ -5759,6 +5765,7 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
     private var webSearchTryFrom: Int? = null
     private var webSearchTryStarted = false
     private var agentModeEnabled = false
+    private var agentApprovalDialogId: String? = null
 
     /** Uses the web search try once the answer it was sent with finishes; a stopped or failed answer keeps it. */
     private fun settleWebSearchTry(state: ChatUiState) {
@@ -5885,6 +5892,295 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
         agentModeButton.contentDescription = getString(
             if (agentModeEnabled) R.string.agent_mode_enabled else R.string.agent_mode
         )
+    }
+
+    private fun showAgentLibraryDialog() {
+        val store = AgentSkillStore(this)
+        val skills = store.load()
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.agent_library_title)
+            .setMessage(R.string.agent_library_description)
+            .setMultiChoiceItems(
+                skills.map { "${it.name}${if (it.builtIn) " · Pocket" else " · Personal"}" }.toTypedArray(),
+                skills.map(AgentSkill::enabled).toBooleanArray()
+            ) { _, index, enabled ->
+                store.setEnabled(skills[index].id, enabled)
+            }
+            .setPositiveButton(R.string.done, null)
+            .setNeutralButton(R.string.agent_skill_add) { _, _ -> showAddAgentSkillDialog() }
+            .setNegativeButton(R.string.agent_skill_remove) { _, _ -> showRemoveAgentSkillDialog() }
+            .create()
+        dialog.show()
+    }
+
+    private fun showAgentManagerMenu() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.agent_manager_title)
+            .setItems(arrayOf(
+                getString(R.string.agent_library_title),
+                getString(R.string.agent_provider_settings)
+            )) { _, index ->
+                if (index == 0) showAgentLibraryDialog() else showAgentProviderDialog()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun showAgentProviderDialog() {
+        val store = AgentProviderStore(this)
+        val config = store.loadConfig()
+        val nameInput = EditText(this).apply {
+            setText(config.name)
+            hint = getString(R.string.agent_provider_name_hint)
+            maxLines = 1
+        }
+        val endpointInput = EditText(this).apply {
+            setText(config.endpoint)
+            hint = getString(R.string.agent_provider_endpoint_hint)
+            maxLines = 2
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+        }
+        val modelInput = EditText(this).apply {
+            setText(config.model)
+            hint = getString(R.string.agent_provider_model_hint)
+            maxLines = 1
+        }
+        val keyInput = EditText(this).apply {
+            hint = if (store.hasApiKey()) {
+                getString(R.string.agent_provider_key_saved_hint)
+            } else {
+                getString(R.string.agent_provider_key_hint)
+            }
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            maxLines = 1
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(4), dp(20), 0)
+            listOf(nameInput, endpointInput, modelInput, keyInput).forEachIndexed { index, view ->
+                addView(view, LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { if (index > 0) topMargin = dp(8) })
+            }
+        }
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.agent_provider_settings)
+            .setMessage(R.string.agent_provider_notice)
+            .setView(content)
+            .setNeutralButton(R.string.agent_provider_remove_key, null)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.save, null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                store.removeApiKey()
+                showTransientMessage(getString(R.string.agent_provider_key_removed))
+                dialog.dismiss()
+                updateAgentModeButton()
+            }
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                runCatching {
+                    store.save(
+                        AgentProviderConfig(
+                            name = nameInput.text.toString(),
+                            endpoint = endpointInput.text.toString(),
+                            model = modelInput.text.toString()
+                        ),
+                        keyInput.text.toString().takeIf(String::isNotBlank)
+                    )
+                }.onSuccess {
+                    showTransientMessage(getString(R.string.agent_provider_saved))
+                    dialog.dismiss()
+                    updateAgentModeButton()
+                }.onFailure { error ->
+                    showTransientMessage(error.message ?: getString(R.string.agent_provider_save_failed))
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun observeAgentSubtaskApprovals() {
+        lifecycleScope.launch {
+            AgentSubtaskApprovalGate.pending.filterNotNull().collect { request ->
+                if (isFinishing || isDestroyed) {
+                    AgentSubtaskApprovalGate.respond(request.id, false)
+                    return@collect
+                }
+                if (agentApprovalDialogId == request.id) return@collect
+                agentApprovalDialogId = request.id
+                val dialog = MaterialAlertDialogBuilder(this@PocketChatActivity)
+                    .setTitle(getString(R.string.agent_subtask_approval_title, request.providerName))
+                    .setMessage(getString(R.string.agent_subtask_approval_message, request.task))
+                    .setPositiveButton(R.string.agent_subtask_approve) { _, _ ->
+                        AgentSubtaskApprovalGate.respond(request.id, true)
+                    }
+                    .setNegativeButton(R.string.agent_subtask_decline) { _, _ ->
+                        AgentSubtaskApprovalGate.respond(request.id, false)
+                    }
+                    .setOnCancelListener {
+                        AgentSubtaskApprovalGate.respond(request.id, false)
+                    }
+                    .create()
+                dialog.setOnDismissListener {
+                    AgentSubtaskApprovalGate.respond(request.id, false)
+                    agentApprovalDialogId = null
+                }
+                dialog.show()
+            }
+        }
+    }
+
+    private fun showAddAgentSkillDialog() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.agent_skill_add)
+            .setItems(arrayOf(
+                getString(R.string.agent_skill_create_custom),
+                getString(R.string.agent_skill_import_url)
+            )) { _, index ->
+                if (index == 0) showCreateAgentSkillDialog() else showImportAgentSkillDialog()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun showCreateAgentSkillDialog() {
+        val nameInput = EditText(this).apply {
+            hint = getString(R.string.agent_skill_name_hint)
+            maxLines = 1
+        }
+        val instructionsInput = EditText(this).apply {
+            hint = getString(R.string.agent_skill_instructions_hint)
+            minLines = 3
+            maxLines = 8
+            gravity = android.view.Gravity.TOP
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(nameInput)
+            addView(instructionsInput, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) })
+        }
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.agent_skill_add)
+            .setView(content)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.save, null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                runCatching {
+                    AgentSkillStore(this).add(
+                        nameInput.text.toString(),
+                        instructionsInput.text.toString()
+                    )
+                }.onSuccess {
+                    dialog.dismiss()
+                    showAgentLibraryDialog()
+                }.onFailure { error ->
+                    showTransientMessage(error.message ?: getString(R.string.agent_skill_invalid))
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun showImportAgentSkillDialog() {
+        val nameInput = EditText(this).apply {
+            hint = getString(R.string.agent_skill_name_hint)
+            maxLines = 1
+        }
+        val urlInput = EditText(this).apply {
+            hint = getString(R.string.agent_skill_url_hint)
+            maxLines = 1
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(nameInput)
+            addView(urlInput, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) })
+        }
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.agent_skill_import_url)
+            .setMessage(R.string.agent_skill_import_notice)
+            .setView(content)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.agent_skill_import, null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val name = nameInput.text.toString()
+                val url = urlInput.text.toString()
+                if (name.isBlank() || url.isBlank()) {
+                    showTransientMessage(getString(R.string.agent_skill_url_required))
+                    return@setOnClickListener
+                }
+                dialog.dismiss()
+                lifecycleScope.launch {
+                    runCatching { AgentSkillStore(this@PocketChatActivity).importFromUrl(name, url) }
+                        .onSuccess {
+                            showTransientMessage(getString(R.string.agent_skill_imported))
+                            showAgentLibraryDialog()
+                        }
+                        .onFailure { error ->
+                            showTransientMessage(error.message ?: getString(R.string.agent_skill_import_failed))
+                        }
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun showRemoveAgentSkillDialog() {
+        val skills = AgentSkillStore(this).load().filterNot(AgentSkill::builtIn)
+        if (skills.isEmpty()) {
+            showTransientMessage(getString(R.string.agent_skill_none_to_remove))
+            return
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.agent_skill_remove)
+            .setItems(skills.map(AgentSkill::name).toTypedArray()) { _, index ->
+                val skill = skills[index]
+                val actions = if (skill.sourceUrl == null) {
+                    arrayOf(getString(R.string.agent_skill_remove))
+                } else {
+                    arrayOf(getString(R.string.agent_skill_refresh), getString(R.string.agent_skill_remove))
+                }
+                MaterialAlertDialogBuilder(this)
+                    .setTitle(skill.name)
+                    .setItems(actions) { _, action ->
+                        if (skill.sourceUrl != null && action == 0) {
+                            lifecycleScope.launch {
+                                runCatching { AgentSkillStore(this@PocketChatActivity).refresh(skill.id) }
+                                    .onSuccess {
+                                        showTransientMessage(getString(R.string.agent_skill_refreshed))
+                                        showAgentLibraryDialog()
+                                    }
+                                    .onFailure { error ->
+                                        showTransientMessage(error.message ?: getString(R.string.agent_skill_import_failed))
+                                    }
+                            }
+                        } else {
+                            runCatching { AgentSkillStore(this).remove(skill.id) }
+                                .onSuccess { showAgentLibraryDialog() }
+                                .onFailure { error ->
+                                    showTransientMessage(error.message ?: getString(R.string.agent_skill_invalid))
+                                }
+                        }
+                    }
+                    .setNegativeButton(R.string.cancel, null)
+                    .show()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
     }
 
     private fun onWebSearchChipClicked() {
