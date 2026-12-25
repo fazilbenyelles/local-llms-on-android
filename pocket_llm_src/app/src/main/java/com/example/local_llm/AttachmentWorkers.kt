@@ -283,7 +283,7 @@ private fun createForegroundInfo(context: Context, text: String, notificationId:
     }
     val notification = NotificationCompat.Builder(context, ATTACHMENT_CHANNEL_ID)
         .setSmallIcon(android.R.drawable.stat_sys_download)
-        .setContentTitle("Pocket LLM")
+        .setContentTitle("Oria")
         .setContentText(text)
         .setOngoing(true)
         .setOnlyAlertOnce(true)

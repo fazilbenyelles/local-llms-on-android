@@ -107,9 +107,9 @@
         <item name="colorOnSurfaceVariant">#A79FB8</item>
         <item name="colorOutline">#6F6880</item>
         <item name="colorOutlineVariant">#3D3748</item>
-        <item name="pocketGradient1">#A994FF</item>
-        <item name="pocketGradient2">#8DA8F2</item>
-        <item name="pocketGradient3">#4FD1C5</item>
+        <item name="pocketGradient1">#80D6EF</item>
+        <item name="pocketGradient2">#90B8F4</item>
+        <item name="pocketGradient3">#B29BFF</item>
         <item name="android:colorBackground">#121014</item>
         <item name="colorOnBackground">#ECE8F4</item>
         <item name="colorSurfaceVariant">#2F2A38</item>
@@ -144,9 +144,9 @@
         <item name="colorOnSurfaceVariant">#44474E</item>
         <item name="colorOutline">#74777F</item>
         <item name="colorOutlineVariant">#C4C6CF</item>
-        <item name="pocketGradient1">#5B47D6</item>
-        <item name="pocketGradient2">#6F6FD8</item>
-        <item name="pocketGradient3">#0B9C90</item>
+        <item name="pocketGradient1">#176C94</item>
+        <item name="pocketGradient2">#4756B9</item>
+        <item name="pocketGradient3">#6443C3</item>
         <item name="android:colorBackground">#FAF9FC</item>
         <item name="colorOnBackground">#1A1B1F</item>
         <item name="colorSurfaceVariant">#E3E2E5</item>

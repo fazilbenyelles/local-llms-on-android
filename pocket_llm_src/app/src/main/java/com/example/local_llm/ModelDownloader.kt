@@ -197,7 +197,7 @@ class ModelDownloader(
             instanceFollowRedirects = false
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS
-            setRequestProperty("User-Agent", "PocketLLM/1.0")
+            setRequestProperty("User-Agent", "Oria/1.0")
             setRequestProperty("Accept-Encoding", "identity")
             if (startByte > 0L) {
                 setRequestProperty("Range", "bytes=$startByte-")

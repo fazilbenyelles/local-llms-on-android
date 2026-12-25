@@ -76,7 +76,7 @@ class PersistentChatController(
     private var compaction: ChatCompaction? = null
     private val _state = MutableStateFlow(
         ChatUiState(
-            title = "Pocket LLM - ${modelDescriptor.displayName}",
+            title = "Oria - ${modelDescriptor.displayName}",
             statusMessage = MODEL_LOADING_STATUS_MESSAGE,
             isLoading = true,
             supportsThinking = modelDescriptor.supportsThinking
@@ -1759,7 +1759,7 @@ class PersistentChatController(
         isGenerating: Boolean = _state.value.isGenerating
     ) {
         _state.value = ChatUiState(
-            title = "Pocket LLM - ${modelDescriptor.displayName}",
+            title = "Oria - ${modelDescriptor.displayName}",
             transcript = buildTranscript(),
             statusMessage = if (isReady && modelDescriptor is CustomLiteRtSpec && statusMessage == MODEL_READY_STATUS_MESSAGE)
                 backend.capabilities.customReadyStatus() else statusMessage,

@@ -4880,13 +4880,9 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
             drawerLayout.closeDrawer(GravityCompat.START)
             openSettingsPage()
         }
-        // The Play build has its own Pro row; the open-source build links to the Play version.
+        // This fork does not have a Play Store listing.
         findViewById<View>(R.id.drawerGetPlayRow).apply {
-            visibility = if (resources.getBoolean(R.bool.show_rate_on_play)) View.GONE else View.VISIBLE
-            setOnClickListener {
-                drawerLayout.closeDrawer(GravityCompat.START)
-                openPlayStorePage()
-            }
+            visibility = View.GONE
         }
         findViewById<View>(R.id.settingsPageBack).setOnClickListener { backCallback.handleOnBackPressed() }
         bindSettingsPage()
@@ -7047,9 +7043,9 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
         dialogView.findViewById<View>(R.id.aboutRateDivider).visibility = if (showRate) View.VISIBLE else View.GONE
         dialogView.findViewById<View>(R.id.aboutRateRow).setOnClickListener { openPlayStorePage() }
         dialogView.findViewById<View>(R.id.aboutFeedbackRow).setOnClickListener {
-            val mail = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + getString(R.string.about_feedback_email)))
-                .putExtra(Intent.EXTRA_SUBJECT, getString(R.string.about_feedback_subject) + " " + currentVersionName())
-            runCatching { startActivity(mail) }.onFailure { showTransientMessage(getString(R.string.about_feedback_email)) }
+            val url = getString(R.string.report_issue_url)
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                .onFailure { showTransientMessage(url) }
         }
 
         val dialog = dialogBuilder

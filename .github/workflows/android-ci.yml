@@ -63,20 +63,20 @@ jobs:
       - name: Upload GitHub debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: pocket-llm-github-debug-apk
+          name: oria-github-debug-apk
           path: pocket_llm_src/app/build/outputs/apk/github/debug/*.apk
           if-no-files-found: error
 
       - name: Upload F-Droid debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: pocket-llm-fdroid-debug-apk
+          name: oria-fdroid-debug-apk
           path: pocket_llm_src/app/build/outputs/apk/fdroid/debug/*.apk
           if-no-files-found: error
 
       - name: Upload Play debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: pocket-llm-play-debug-apk
+          name: oria-play-debug-apk
           path: pocket_llm_src/app/build/outputs/apk/play/debug/*.apk
           if-no-files-found: error

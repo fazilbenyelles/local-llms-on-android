@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">Local LLM</string>
-    <string name="toolbar_app_title">Pocket LLM</string>
+    <string name="toolbar_app_title">Oria</string>
     <string name="open_navigation_menu">Open navigation menu</string>
     <string name="dropdown_arrow">▾</string>
     <string name="change_model_hint">Change Models ▾</string>
@@ -229,7 +229,7 @@
     <string name="about">About</string>
     <string name="about_title">About</string>
     <string name="about_version_format">Version %1$s</string>
-    <string name="about_links">Source code and feedback: https://github.com/dineshsoudagar/local-llms-on-android</string>
+    <string name="about_links">Source code and feedback: https://github.com/fazilbenyelles/local-llms-on-android</string>
     <string name="model_settings">Model settings</string>
     <string name="model_settings_choose_model">Choose a model to configure</string>
     <string name="model_settings_no_models">Download a model before changing its context length or instructions.</string>
@@ -496,8 +496,8 @@
     <string name="non_gemma_audio_download_required">This model needs the multilingual Whisper tiny transcription download before audio can be used.</string>
     <string name="record_audio_coming_soon">Audio recording could not start.</string>
     <string name="whisper_download_progress">Transcription model · %1$d%%</string>
-    <string name="legal_consent_title">Welcome to Pocket LLM</string>
-    <string name="legal_consent_message">Pocket LLM runs AI models on your phone. There is no account, and the developer never receives your chats or files.\n\nAI answers can be wrong or inappropriate and are not professional advice. Models are made by third parties and have their own licenses.\n\nPlease read and accept the Terms of Use and Privacy Policy to continue.</string>
+    <string name="legal_consent_title">Welcome to Oria</string>
+    <string name="legal_consent_message">Oria runs AI models on your phone. With your approval, remote agent tasks can be sent to a provider.\n\nAI answers can be wrong or inappropriate and are not professional advice. Models have their own licenses.\n\nThe terms and privacy policy are drafts for personal testing and must be reviewed before distribution. Please read them to continue.</string>
     <string name="legal_accept">Accept</string>
     <string name="legal_decline">Decline</string>
     <string name="legal_read_terms">Read terms</string>
@@ -507,15 +507,15 @@
     <string name="legal_document_unavailable">This document could not be opened.</string>
     <string name="report_response">Report response</string>
     <string name="report_response_title">Report this response</string>
-    <string name="report_response_message">Use this if the answer is offensive, harmful or otherwise inappropriate.\n\nNothing is sent automatically. The next screen opens a pre-filled report that contains the model name and the reported answer, and you decide whether to send it.</string>
+    <string name="report_response_message">Use this if the answer is offensive, harmful or otherwise inappropriate.\n\nNothing is sent automatically. The next screen opens a pre-filled report containing the model name and answer. GitHub issues are public, so review the report and remove sensitive information before posting.</string>
     <string name="report_response_send">Continue</string>
     <string name="report_reason_label">Why are you reporting this? (required)</string>
     <string name="report_reason_quality">Distorted or poor quality</string>
     <string name="report_reason_inappropriate">Inappropriate content</string>
-    <string name="report_response_subject">Pocket LLM: reported AI response</string>
+    <string name="report_response_subject">Oria: reported AI response</string>
     <string name="report_response_body">Model: %1$s\nApp version: %2$s (%3$s)\n\nReason: %5$s\n\nNotes (optional):\n\n\nReported response:\n%4$s</string>
     <string name="report_response_no_app">No app found to send the report.</string>
-    <string name="report_issue_url" translatable="false">https://github.com/dineshsoudagar/local-llms-on-android/issues/new</string>
+    <string name="report_issue_url" translatable="false">https://github.com/fazilbenyelles/local-llms-on-android/issues/new</string>
     <string name="context_usage_description">Context used by this chat</string>
     <string name="context_usage_total">of %1$,d tokens</string>
     <string name="context_usage_percent">%1$d%%</string>

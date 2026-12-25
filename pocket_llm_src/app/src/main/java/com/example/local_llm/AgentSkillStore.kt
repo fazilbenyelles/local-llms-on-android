@@ -284,7 +284,7 @@ class AgentSkillStore(context: Context) {
                         readTimeout = TIMEOUT_MILLIS
                         instanceFollowRedirects = false
                         setRequestProperty("Accept", "text/markdown, text/plain, application/octet-stream")
-                        setRequestProperty("User-Agent", "PocketLLM-AgentSkills/1.0")
+                        setRequestProperty("User-Agent", "Oria-AgentSkills/1.0")
                     }
                     try {
                         val status = connection.responseCode

@@ -16,38 +16,12 @@ import androidx.core.graphics.ColorUtils
 import kotlin.math.min
 import kotlin.math.sin
 
-/**
- * The Pocket LLM brand mark: ten nodes joined by curved lines, no bubble and no background.
- * The same network is the header logo, the app icon, the thinking orb and the model-loading orb.
- */
+/** Pulse positions for Oria's orbit and its star. */
 internal object NodeNetwork {
-    /** Node centres in a 432 unit box (the old logo art). Left column, middle column, right column. */
-    private val raw = arrayOf(
-        floatArrayOf(131f, 137f), floatArrayOf(131f, 212f), floatArrayOf(131f, 287f),
-        floatArrayOf(216f, 102f), floatArrayOf(219f, 177f), floatArrayOf(218f, 252f), floatArrayOf(217f, 327f),
-        floatArrayOf(300f, 137f), floatArrayOf(300f, 212f), floatArrayOf(300f, 287f)
-    )
-    val edges = arrayOf(
-        intArrayOf(0, 3), intArrayOf(0, 4), intArrayOf(1, 3), intArrayOf(1, 5), intArrayOf(2, 4), intArrayOf(2, 5),
-        intArrayOf(2, 6), intArrayOf(3, 7), intArrayOf(4, 8), intArrayOf(5, 9), intArrayOf(6, 9)
-    )
-
-    /** Node centres as fractions of the drawing box, centred on 0.5 (the network is 0.75 tall, 0.38 wide). */
-    val nodes: Array<FloatArray> = Array(raw.size) { i ->
-        floatArrayOf(0.5f + (raw[i][0] - 215.5f) / 300f, 0.5f + (raw[i][1] - 214.5f) / 300f)
-    }
-
-    /** Horizontal position 0..1 of each node, used to run a pulse from left to right. */
-    fun columnOf(i: Int): Float = (raw[i][0] - 131f) / (300f - 131f)
-
-    /** Column 0..1 of the middle of an edge, used to light the lines the pulse runs along. */
-    fun edgeColumn(e: IntArray): Float = (columnOf(e[0]) + columnOf(e[1])) / 2f
-
-    const val NODE_RADIUS = 0.07f
-    const val EDGE_WIDTH = 0.024f
+    fun columnOf(i: Int): Float = if (i == 0) 0.3f else 0.8f
 }
 
-/** Draws the network at a position and size. Colour comes from the theme: gradient or solid accent. */
+/** Draws Oria's orbit and star using the selected theme. */
 internal class NodeNetworkPainter(private val context: Context) {
     private val gradientOn = run {
         val tv = TypedValue()
@@ -59,47 +33,29 @@ internal class NodeNetworkPainter(private val context: Context) {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
     }
-    private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
     private val path = Path()
 
-    /** [pulse] gives each node a 0..1 brightness boost; null draws the plain logo. */
     fun draw(
         canvas: Canvas, left: Float, top: Float, size: Float,
-        pulse: ((Int) -> Float)? = null, edgePulse: ((IntArray) -> Float)? = null
+        pulse: ((Int) -> Float)? = null
     ) {
         val shader: Shader? = if (gradientOn) {
             LinearGradient(left, top, left + size, top + size, accent, accent2, Shader.TileMode.CLAMP)
         } else null
         val solid = context.themeColor(androidx.appcompat.R.attr.colorPrimary)
         line.shader = shader
-        dot.shader = shader
         line.color = solid
-        dot.color = solid
-        line.strokeWidth = size * NodeNetwork.EDGE_WIDTH
-        for (e in NodeNetwork.edges) {
-            line.alpha = if (edgePulse == null) 170 else (110 + 145 * edgePulse(e)).toInt().coerceIn(0, 255)
-            line.strokeWidth = size * NodeNetwork.EDGE_WIDTH * (1f + 0.6f * (edgePulse?.invoke(e) ?: 0f))
-            val a = NodeNetwork.nodes[e[0]]
-            val b = NodeNetwork.nodes[e[1]]
-            val ax = left + a[0] * size
-            val ay = top + a[1] * size
-            val bx = left + b[0] * size
-            val by = top + b[1] * size
-            // Slight bow so the lines read as organic curves, like the original artwork.
-            val mx = (ax + bx) / 2f
-            val my = (ay + by) / 2f
-            val bow = (if ((e[0] + e[1]) % 2 == 0) 1f else -1f) * size * 0.025f
-            path.reset()
-            path.moveTo(ax, ay)
-            path.quadTo(mx, my + bow, bx, by)
-            canvas.drawPath(path, line)
-        }
-        for (i in NodeNetwork.nodes.indices) {
-            val n = NodeNetwork.nodes[i]
-            val boost = pulse?.invoke(i) ?: 0f
-            dot.alpha = if (pulse == null) 255 else (185 + 70 * boost).toInt().coerceIn(0, 255)
-            canvas.drawCircle(left + n[0] * size, top + n[1] * size, size * NodeNetwork.NODE_RADIUS * (1f + 0.35f * boost), dot)
-        }
+        line.strokeWidth = size * 0.065f
+        line.alpha = if (pulse == null) 255 else (195 + 60 * pulse(0)).toInt().coerceIn(0, 255)
+        canvas.drawCircle(left + size * 0.46f, top + size * 0.54f, size * 0.24f, line)
+        line.alpha = if (pulse == null) 255 else (195 + 60 * pulse(1)).toInt().coerceIn(0, 255)
+        line.strokeWidth = size * 0.045f
+        path.reset()
+        path.moveTo(left + size * 0.77f, top + size * 0.16f)
+        path.lineTo(left + size * 0.77f, top + size * 0.34f)
+        path.moveTo(left + size * 0.68f, top + size * 0.25f)
+        path.lineTo(left + size * 0.86f, top + size * 0.25f)
+        canvas.drawPath(path, line)
     }
 }
 
@@ -116,8 +72,7 @@ class NodeLogoView @JvmOverloads constructor(
 }
 
 /**
- * The thinking and loading orb: the network with a soft glow behind it and a pulse of light running from the
- * left column to the right. With animations off (system setting) it stays still.
+ * The thinking and loading mark has a soft glow and a pulse that respects system animation settings.
  */
 class NodeOrbView @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null
@@ -158,9 +113,7 @@ class NodeOrbView @JvmOverloads constructor(
             null, Shader.TileMode.CLAMP
         )
         canvas.drawCircle(left + size / 2f, top + size / 2f, haloR, glow)
-        // A light front sweeps left to right through the nodes and along the lines, then starts again off-screen
-        // at the left. Every term is periodic in phase and the front is dark at both ends of the cycle, so the
-        // loop has no jump.
+        // The pulse starts and ends off-screen so the animation loops smoothly.
         val front = -0.5f + 1.9f * phase
         fun bump(col: Float): Float {
             val t = (col - front) / 0.38f
@@ -169,8 +122,7 @@ class NodeOrbView @JvmOverloads constructor(
         }
         painter.draw(
             canvas, left, top, size,
-            pulse = { i -> if (!animated) 0.5f else bump(NodeNetwork.columnOf(i)) },
-            edgePulse = if (animated) { e -> bump(NodeNetwork.edgeColumn(e)) } else null
+            pulse = { i -> if (!animated) 0.5f else bump(NodeNetwork.columnOf(i)) }
         )
     }
 }

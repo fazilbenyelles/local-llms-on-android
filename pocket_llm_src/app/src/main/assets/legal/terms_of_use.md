@@ -1,12 +1,14 @@
 # Terms of Use
 
-**Pocket LLM** · Effective date: {{EFFECTIVE_DATE}}
+**Draft for personal testing only. The operator and contact details are not yet configured; review this document before distributing the app.**
 
-By using Pocket LLM you agree to these terms. Please read them together with the Privacy Policy.
+**Oria** · Effective date: {{EFFECTIVE_DATE}}
+
+By using Oria you agree to these terms. Please read them together with the Privacy Policy.
 
 ## 1. What the app is
 
-Pocket LLM is a tool that runs AI language models on your own phone. The developer, {{DEVELOPER_NAME}}, provides the app's features only. The developer does not run any online service, does not create user accounts and does not see what you do in the app.
+Oria is a tool that runs AI language models on your own phone. The developer, {{DEVELOPER_NAME}}, provides the app's features only. The developer does not run any online service, does not create user accounts and does not see what you do in the app.
 
 ## 2. Models
 

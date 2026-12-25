@@ -2,7 +2,7 @@ package com.example.local_llm
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.net.Uri
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
@@ -100,8 +100,10 @@ class LanHttpServer(
     private val webUiHtml: String = context.assets.open("lan_ui.html")
         .bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
     private val logoBytes: ByteArray = runCatching {
-        val bitmap = BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher_2)
-            ?: BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher_2_foreground)
+        val drawable = requireNotNull(context.getDrawable(R.mipmap.ic_launcher_2))
+        val bitmap = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
+        drawable.setBounds(0, 0, bitmap.width, bitmap.height)
+        drawable.draw(Canvas(bitmap))
         val stream = ByteArrayOutputStream()
         bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
         stream.toByteArray()
@@ -771,7 +773,7 @@ class LanHttpServer(
             .put("id", modelId)
             .put("object", "model")
             .put("created", 0)
-            .put("owned_by", "pocket-llm")
+            .put("owned_by", "oria")
     }
 
     private fun textDelta(previous: String, current: String): String {

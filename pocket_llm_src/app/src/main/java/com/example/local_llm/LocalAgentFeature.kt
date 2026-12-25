@@ -22,7 +22,7 @@ internal class LocalAgentFeature(
     val tools: List<ExternalToolDefinition> = buildList {
         add(ExternalToolDefinition(
             name = "list_available_models",
-            description = "List the chat models offered by this Pocket LLM build.",
+            description = "List the chat models offered by this Oria build.",
             parametersJson = """{"type":"object","properties":{},"additionalProperties":false}"""
         ))
         add(ExternalToolDefinition(
@@ -260,7 +260,7 @@ internal class LocalAgentFeature(
 
     fun systemInstruction(webSearchEnabled: Boolean): String = buildString {
         append(
-            "You are Pocket LLM's on-device assistant, running on the selected local model. " +
+            "You are Oria's on-device assistant, running on the selected local model. " +
                 "You can list and read workspace files, and create new text files after the user approves " +
                 "their complete content. Never claim to have created a file unless the tool confirms it. " +
                 "Report tool failures and unfinished work; never claim an unconfirmed action succeeded. " +

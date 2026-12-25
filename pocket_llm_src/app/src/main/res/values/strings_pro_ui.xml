@@ -33,7 +33,7 @@
     <!-- About -->
     <string name="about_version_by">Version %1$s</string>
     <string name="about_rate">Rate on Google Play</string>
-    <string name="rate_prompt_title">Rate Pocket LLM</string>
+    <string name="rate_prompt_title">Rate Oria</string>
     <string name="rate_prompt_body">A rating on Google Play helps other people find a private, offline AI. It takes a few seconds.</string>
     <string name="rate_prompt_later">Not now</string>
     <string name="rate_prompt_note">You can also rate any time in Settings, About.</string>
@@ -41,5 +41,5 @@
     <string name="about_feedback">Send feedback</string>
     <string name="about_feedback_email" translatable="false">@string/legal_contact_email</string>
     <string name="about_pro_unlocked">Pro unlocked</string>
-    <string name="about_feedback_subject">Pocket LLM feedback</string>
+    <string name="about_feedback_subject">Oria feedback</string>
 </resources>

@@ -26,7 +26,7 @@ internal fun externalToolProviders(
 
             override fun execute(paramsJsonString: String): String {
                 return JSONObject()
-                    .put("error", "Pocket LLM exposes tool calls to the client; it does not execute client tools.")
+                    .put("error", "Oria exposes tool calls to the client; it does not execute client tools.")
                     .toString()
             }
         })

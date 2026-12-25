@@ -1,8 +1,10 @@
 # Privacy Policy
 
-**Pocket LLM** · Effective date: {{EFFECTIVE_DATE}}
+**Draft for personal testing only. The operator and contact details are not yet configured; review this document before distributing the app.**
 
-Pocket LLM runs AI models on your own phone. It has no user accounts, no ads, no analytics and no server operated by the developer. The developer does not receive your chats, prompts, files, recordings or model outputs.
+**Oria** · Effective date: {{EFFECTIVE_DATE}}
+
+Oria runs AI models on your own phone. It has no user accounts, no ads, no analytics and no server operated by the developer. The developer does not receive your chats, prompts, files, recordings or model outputs.
 
 ## 1. Who is responsible
 

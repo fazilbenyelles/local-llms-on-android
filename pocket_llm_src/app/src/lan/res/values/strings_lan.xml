@@ -25,7 +25,7 @@
     <string name="lan_server_not_running">Start the LAN server first.</string>
     <string name="lan_server_notification_channel">LAN server</string>
     <string name="lan_server_notification_running">Screen-off server active at %1$s · Uses battery</string>
-    <string name="lan_server_notification_title">Pocket LLM LAN server</string>
+    <string name="lan_server_notification_title">Oria LAN server</string>
     <string name="lan_server_password_change_hint">Change password</string>
     <string name="lan_server_password_hint">Set a password before starting</string>
     <string name="lan_server_password_label">Password</string>

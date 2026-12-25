@@ -26,7 +26,7 @@ class ChatController(
     private val committedTurns = mutableListOf<ChatTurn>()
     private val _state = MutableStateFlow(
         ChatUiState(
-            title = "Pocket LLM — ${modelDescriptor.displayName}",
+            title = "Oria — ${modelDescriptor.displayName}",
             statusMessage = MODEL_LOADING_STATUS_MESSAGE,
             isLoading = true,
             supportsThinking = modelDescriptor.supportsThinking

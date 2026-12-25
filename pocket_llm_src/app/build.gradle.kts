@@ -31,7 +31,7 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "LITERT_LM_RUNTIME_VERSION", "\"$liteRtLmVersion\"")
-        manifestPlaceholders["appLabel"] = "Pocket LLM"
+        manifestPlaceholders["appLabel"] = "Oria"
     }
 
     // One codebase, three distribution channels:
@@ -108,7 +108,7 @@ androidComponents {
     onVariants(selector().withBuildType("debug")) { variant ->
         val channel = variant.flavorName ?: return@onVariants
         variant.applicationId.set("io.github.dineshsoudagar.pocketllm.debug.$channel")
-        variant.manifestPlaceholders.put("appLabel", "Pocket LLM ($channel)")
+        variant.manifestPlaceholders.put("appLabel", "Oria ($channel)")
     }
 }
 

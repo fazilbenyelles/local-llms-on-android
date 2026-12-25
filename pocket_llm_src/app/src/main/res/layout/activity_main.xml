@@ -66,20 +66,21 @@
 
                     <com.example.local_llm.NodeLogoView
                         android:id="@+id/toolbarLogo"
-                        android:layout_width="38dp"
-                        android:layout_height="38dp"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
                         android:importantForAccessibility="no" />
 
                     <TextView
                         android:id="@+id/toolbarTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp"
+                        android:layout_marginStart="6dp"
                         android:fontFamily="@font/space_grotesk_medium"
                         android:includeFontPadding="false"
                         android:text="@string/toolbar_app_title"
                         android:textColor="?attr/colorOnSurface"
-                        android:textSize="18sp" />
+                        android:letterSpacing="0.025"
+                        android:textSize="20sp" />
 
                     <TextView
                         android:id="@+id/toolbarSubtitle"
