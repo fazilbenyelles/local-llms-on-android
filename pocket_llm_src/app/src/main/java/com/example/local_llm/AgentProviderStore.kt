@@ -22,6 +22,22 @@ data class AgentProviderConfig(
     val model: String
 )
 
+data class AgentCredential(val id: String, val name: String, val endpoint: String)
+
+data class AgentRemoteRequest(
+    val credentialId: String,
+    val providerName: String,
+    val endpoint: String,
+    val model: String,
+    val task: String,
+    val skillInstructions: String
+) {
+    fun approvalText(): String = buildString {
+        append("Endpoint: $endpoint\nModel: $model\n\nTask:\n$task")
+        if (skillInstructions.isNotBlank()) append("\n\nSkill instructions:\n$skillInstructions")
+    }
+}
+
 class AgentProviderStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -56,14 +72,82 @@ class AgentProviderStore(context: Context) {
         prefs.edit().remove(KEY_ENCRYPTED_KEY).apply()
     }
 
-    suspend fun runSubtask(task: String): String = withContext(Dispatchers.IO) {
+    @Synchronized
+    fun credentials(): List<AgentCredential> {
+        val saved = JSONArray(prefs.getString(KEY_CREDENTIALS, "[]"))
+        val result = (0 until saved.length()).map { index ->
+            val item = saved.getJSONObject(index)
+            AgentCredential(item.getString("id"), item.getString("name"), item.getString("endpoint"))
+        }
+        val legacy = loadConfig()
+        return if (hasApiKey() && validEndpoint(legacy.endpoint) && legacy.name.isNotBlank()) {
+            listOf(AgentCredential(LEGACY_ID, legacy.name, legacy.endpoint)) + result
+        } else result
+    }
+
+    @Synchronized
+    fun addCredential(name: String, endpoint: String, apiKey: String) {
+        require(name.trim().length in 1..48) { "Key label must contain 1 to 48 characters." }
+        require(validEndpoint(endpoint)) { "Use a complete HTTPS /chat/completions URL." }
+        require(apiKey.isNotBlank()) { "Enter an API key." }
+        val items = JSONArray(prefs.getString(KEY_CREDENTIALS, "[]"))
+        items.put(JSONObject()
+            .put("id", java.util.UUID.randomUUID().toString())
+            .put("name", name.trim())
+            .put("endpoint", endpoint.trim())
+            .put("key", encrypt(apiKey.trim())))
+        check(prefs.edit().putString(KEY_CREDENTIALS, items.toString()).commit()) {
+            "Could not save the API key."
+        }
+    }
+
+    @Synchronized
+    fun deleteCredential(id: String) {
+        if (id == LEGACY_ID) {
+            check(prefs.edit().remove(KEY_ENCRYPTED_KEY).commit()) { "Could not remove the API key." }
+            return
+        }
+        val items = JSONArray(prefs.getString(KEY_CREDENTIALS, "[]"))
+        val filtered = JSONArray()
+        var found = false
+        for (index in 0 until items.length()) {
+            val item = items.getJSONObject(index)
+            if (item.getString("id") == id) found = true else filtered.put(item)
+        }
+        require(found) { "API key not found." }
+        check(prefs.edit().putString(KEY_CREDENTIALS, filtered.toString()).commit()) {
+            "Could not remove the API key."
+        }
+    }
+
+    @Synchronized
+    private fun encryptedCredential(id: String): Pair<AgentCredential, String> {
+        val credential = credentials().firstOrNull { it.id == id } ?: error("API key not found.")
+        if (id == LEGACY_ID) {
+            return credential to requireNotNull(prefs.getString(KEY_ENCRYPTED_KEY, null))
+        }
+        val items = JSONArray(prefs.getString(KEY_CREDENTIALS, "[]"))
+        for (index in 0 until items.length()) {
+            val item = items.getJSONObject(index)
+            if (item.getString("id") == id) return credential to item.getString("key")
+        }
+        error("API key not found.")
+    }
+
+    suspend fun runSubtask(request: AgentRemoteRequest): String = withContext(Dispatchers.IO) {
+        val task = request.task
         require(task.isNotBlank() && task.length <= MAX_TASK_CHARS) {
             "Subtasks must contain 1 to $MAX_TASK_CHARS characters."
         }
-        val config = loadConfig()
-        require(isConfigured()) { "Configure a compatible API provider and API key first." }
-        val key = decrypt(requireNotNull(prefs.getString(KEY_ENCRYPTED_KEY, null)))
-        val connection = (URL(config.endpoint).openConnection() as HttpURLConnection).apply {
+        require(request.model.isNotBlank() && request.model.length <= 100) { "Invalid model identifier." }
+        require(validEndpoint(request.endpoint)) { "Invalid provider endpoint." }
+        require(request.skillInstructions.length <= MAX_SKILL_CHARS) { "Selected skills are too large." }
+        val (credential, encrypted) = encryptedCredential(request.credentialId)
+        check(credential.endpoint == request.endpoint && credential.name == request.providerName) {
+            "The provider changed after approval. Please approve the task again."
+        }
+        val key = decrypt(encrypted)
+        val connection = (URL(request.endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = TIMEOUT_MILLIS
             readTimeout = TIMEOUT_MILLIS
@@ -74,8 +158,8 @@ class AgentProviderStore(context: Context) {
             setRequestProperty("Accept", "application/json")
         }
         try {
-            val request = JSONObject()
-                .put("model", config.model)
+            val requestBody = JSONObject()
+                .put("model", request.model)
                 .put("temperature", 0.2)
                 .put("max_tokens", MAX_OUTPUT_TOKENS)
                 .put(
@@ -87,14 +171,15 @@ class AgentProviderStore(context: Context) {
                                 .put(
                                     "content",
                                     "You are a one-shot delegated assistant. Complete only the explicitly " +
-                                        "approved task. Do not claim to use tools, run code, or change files."
+                                        "approved task. Do not claim to use tools, run code, or change files.\n\n" +
+                                        request.skillInstructions
                                 )
                         )
                         .put(JSONObject().put("role", "user").put("content", task))
                 )
-            connection.outputStream.use { it.write(request.toString().toByteArray(Charsets.UTF_8)) }
+            connection.outputStream.use { it.write(requestBody.toString().toByteArray(Charsets.UTF_8)) }
             val status = connection.responseCode
-            require(status in 200..299) { "The ${config.name} API returned HTTP $status." }
+            require(status in 200..299) { "The ${credential.name} API returned HTTP $status." }
             val responseText = connection.inputStream.use { input ->
                 val bytes = input.readBounded(MAX_RESPONSE_BYTES)
                 bytes.toString(Charsets.UTF_8)
@@ -154,11 +239,14 @@ class AgentProviderStore(context: Context) {
         const val DEFAULT_NAME = "Mistral / compatible"
         const val DEFAULT_ENDPOINT = "https://api.mistral.ai/v1/chat/completions"
         const val MAX_TASK_CHARS = 4_000
+        const val MAX_SKILL_CHARS = 24_000
+        const val LEGACY_ID = "legacy_provider"
         private const val PREFS = "pocket_agent_provider"
         private const val KEY_NAME = "name"
         private const val KEY_ENDPOINT = "endpoint"
         private const val KEY_MODEL = "model"
         private const val KEY_ENCRYPTED_KEY = "encrypted_api_key"
+        private const val KEY_CREDENTIALS = "credentials_v1"
         private const val KEY_ALIAS = "pocket_agent_provider_key_v1"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
@@ -174,6 +262,8 @@ class AgentProviderStore(context: Context) {
             url.protocol.equals("https", ignoreCase = true) &&
                 url.userInfo == null &&
                 url.host.isNotBlank() &&
+                url.query == null &&
+                url.ref == null &&
                 url.path.endsWith("/chat/completions")
         }.getOrDefault(false)
 

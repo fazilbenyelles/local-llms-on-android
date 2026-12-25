@@ -5771,7 +5771,6 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
     private var webSearchTryFrom: Int? = null
     private var webSearchTryStarted = false
     private var agentModeEnabled = false
-    private var agentApprovalDialogId: String? = null
 
     /** Uses the web search try once the answer it was sent with finishes; a stopped or failed answer keeps it. */
     private fun settleWebSearchTry(state: ChatUiState) {
@@ -5924,16 +5923,267 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
             .setItems(arrayOf(
                 getString(R.string.agent_workspace_title),
                 getString(R.string.agent_library_title),
-                getString(R.string.agent_provider_settings)
+                getString(R.string.agent_keys_title),
+                getString(R.string.agent_profiles_title)
             )) { _, index ->
                 when (index) {
                     0 -> showAgentWorkspaceDialog()
                     1 -> showAgentLibraryDialog()
-                    else -> showAgentProviderDialog()
+                    2 -> showAgentKeysDialog()
+                    else -> showAgentProfilesDialog()
                 }
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
+    }
+
+    private fun showAgentKeysDialog() {
+        val keys = AgentProviderStore(this).credentials()
+        val labels = arrayOf(getString(R.string.agent_key_add)) +
+            keys.map { "${it.name} · ${it.endpoint}" }.toTypedArray()
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.agent_keys_title)
+            .setItems(labels) { _, index ->
+                if (index == 0) {
+                    showAgentKeyPresetDialog()
+                } else {
+                    val key = keys[index - 1]
+                    MaterialAlertDialogBuilder(this)
+                        .setTitle(key.name)
+                        .setMessage(R.string.agent_key_delete_notice)
+                        .setPositiveButton(R.string.delete) { _, _ ->
+                            runCatching { AgentProviderStore(this).deleteCredential(key.id) }
+                                .onSuccess { showAgentKeysDialog() }
+                                .onFailure { showTransientMessage(it.message ?: getString(R.string.agent_provider_save_failed)) }
+                        }
+                        .setNegativeButton(R.string.cancel, null)
+                        .show()
+                }
+            }
+            .setNeutralButton(R.string.agent_key_legacy) { _, _ -> showAgentProviderDialog() }
+            .setNegativeButton(R.string.done, null)
+            .show()
+    }
+
+    private fun showAgentKeyPresetDialog() {
+        val presets = listOf(
+            "Agnes AI" to "https://apihub.agnes-ai.com/v1/chat/completions",
+            "Mistral" to "https://api.mistral.ai/v1/chat/completions",
+            "OpenRouter" to "https://openrouter.ai/api/v1/chat/completions",
+            "Groq" to "https://api.groq.com/openai/v1/chat/completions",
+            "Google AI Studio" to "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+            "OpenAI" to "https://api.openai.com/v1/chat/completions",
+            getString(R.string.agent_key_custom) to ""
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.agent_key_choose_provider)
+            .setItems(presets.map { it.first }.toTypedArray()) { _, index ->
+                showAddAgentKeyDialog(presets[index].first, presets[index].second)
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun showAddAgentKeyDialog(name: String, endpoint: String) {
+        val nameInput = EditText(this).apply {
+            setText(name)
+            hint = getString(R.string.agent_key_label_hint)
+            maxLines = 1
+        }
+        val endpointInput = EditText(this).apply {
+            setText(endpoint)
+            hint = getString(R.string.agent_provider_endpoint_hint)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+        }
+        val keyInput = EditText(this).apply {
+            hint = getString(R.string.agent_provider_key_hint)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(4), dp(20), 0)
+            listOf(nameInput, endpointInput, keyInput).forEach { addView(it) }
+        }
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.agent_key_add)
+            .setMessage(R.string.agent_key_security_notice)
+            .setView(content)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.save, null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                runCatching {
+                    AgentProviderStore(this).addCredential(
+                        nameInput.text.toString(), endpointInput.text.toString(), keyInput.text.toString()
+                    )
+                }.onSuccess {
+                    dialog.dismiss()
+                    showAgentKeysDialog()
+                }.onFailure { showTransientMessage(it.message ?: getString(R.string.agent_provider_save_failed)) }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun showAgentProfilesDialog() {
+        val profiles = AgentProfileStore(this).load()
+        val labels = arrayOf(getString(R.string.agent_profile_add)) + profiles.map(AgentProfile::name).toTypedArray()
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.agent_profiles_title)
+            .setItems(labels) { _, index ->
+                if (index == 0) showAgentProfileEditor(null)
+                else showAgentProfileActions(profiles[index - 1])
+            }
+            .setNegativeButton(R.string.done, null)
+            .show()
+    }
+
+    private fun showAgentProfileActions(profile: AgentProfile) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(profile.name)
+            .setItems(arrayOf(getString(R.string.agent_profile_run), getString(R.string.agent_profile_edit), getString(R.string.delete))) { _, index ->
+                when (index) {
+                    0 -> showAgentProfileTask(profile)
+                    1 -> showAgentProfileEditor(profile)
+                    else -> MaterialAlertDialogBuilder(this)
+                        .setMessage(R.string.agent_profile_delete_confirm)
+                        .setPositiveButton(R.string.delete) { _, _ ->
+                            runCatching { AgentProfileStore(this).delete(profile.id) }
+                                .onSuccess { showAgentProfilesDialog() }
+                                .onFailure { showTransientMessage(it.message ?: getString(R.string.agent_profile_error)) }
+                        }
+                        .setNegativeButton(R.string.cancel, null)
+                        .show()
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun showAgentProfileEditor(profile: AgentProfile?) {
+        val keys = AgentProviderStore(this).credentials()
+        if (keys.isEmpty()) {
+            showTransientMessage(getString(R.string.agent_profile_needs_key))
+            showAgentKeysDialog()
+            return
+        }
+        val skills = AgentSkillStore(this).load()
+        var keyId = profile?.credentialId ?: keys.first().id
+        val selected = profile?.skillIds?.toMutableSet() ?: mutableSetOf()
+        val nameInput = EditText(this).apply {
+            setText(profile?.name.orEmpty())
+            hint = getString(R.string.agent_profile_name_hint)
+        }
+        val modelInput = EditText(this).apply {
+            setText(profile?.model.orEmpty())
+            hint = getString(R.string.agent_provider_model_hint)
+        }
+        val keyButton = Button(this)
+        fun updateKeyLabel() {
+            keyButton.text = getString(
+                R.string.agent_profile_key_format,
+                keys.firstOrNull { it.id == keyId }?.name ?: getString(R.string.agent_profile_missing_key)
+            )
+        }
+        updateKeyLabel()
+        keyButton.setOnClickListener {
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.agent_keys_title)
+                .setItems(keys.map(AgentCredential::name).toTypedArray()) { _, index ->
+                    keyId = keys[index].id
+                    updateKeyLabel()
+                }
+                .setNegativeButton(R.string.cancel, null)
+                .show()
+        }
+        val skillsButton = Button(this)
+        fun updateSkillsLabel() {
+            skillsButton.text = getString(R.string.agent_profile_skills_format, selected.size)
+        }
+        updateSkillsLabel()
+        skillsButton.setOnClickListener {
+            val checks = skills.map { it.id in selected }.toBooleanArray()
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.agent_library_title)
+                .setMultiChoiceItems(skills.map(AgentSkill::name).toTypedArray(), checks) { _, index, checked ->
+                    checks[index] = checked
+                }
+                .setPositiveButton(R.string.done) { _, _ ->
+                    selected.clear()
+                    skills.forEachIndexed { index, skill -> if (checks[index]) selected.add(skill.id) }
+                    updateSkillsLabel()
+                }
+                .setNegativeButton(R.string.cancel, null)
+                .show()
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(4), dp(20), 0)
+            listOf(nameInput, modelInput, keyButton, skillsButton).forEach { addView(it) }
+        }
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(if (profile == null) R.string.agent_profile_add else R.string.agent_profile_edit)
+            .setMessage(R.string.agent_profile_notice)
+            .setView(content)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.save, null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                runCatching {
+                    AgentProfileStore(this).save(
+                        profile?.id, nameInput.text.toString(), keyId, modelInput.text.toString(), selected.toList()
+                    )
+                }.onSuccess {
+                    dialog.dismiss()
+                    showAgentProfilesDialog()
+                }.onFailure { showTransientMessage(it.message ?: getString(R.string.agent_profile_error)) }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun showAgentProfileTask(profile: AgentProfile) {
+        val taskInput = EditText(this).apply {
+            hint = getString(R.string.agent_profile_task_hint)
+            minLines = 3
+            maxLines = 8
+        }
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(profile.name)
+            .setView(taskInput)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.agent_profile_run, null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val task = taskInput.text.toString().trim()
+                if (task.isBlank() || task.length > AgentProviderStore.MAX_TASK_CHARS) {
+                    showTransientMessage(getString(R.string.agent_profile_task_invalid))
+                    return@setOnClickListener
+                }
+                dialog.dismiss()
+                lifecycleScope.launch {
+                    try {
+                        val request = AgentProfileStore(this@PocketChatActivity).prepareRequest(profile.id, task)
+                        if (!AgentSubtaskApprovalGate.request(request.providerName, request.approvalText())) return@launch
+                        showTransientMessage(getString(R.string.agent_profile_running))
+                        val result = AgentProviderStore(this@PocketChatActivity).runSubtask(request)
+                        MaterialAlertDialogBuilder(this@PocketChatActivity)
+                            .setTitle(profile.name)
+                            .setMessage(result)
+                            .setPositiveButton(R.string.done, null)
+                            .show()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        showTransientMessage(error.message ?: getString(R.string.agent_profile_error))
+                    }
+                }
+            }
+        }
+        dialog.show()
     }
 
     private fun showAgentWorkspaceDialog() {
@@ -6096,31 +6346,35 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
 
     private fun observeAgentSubtaskApprovals() {
         lifecycleScope.launch {
-            AgentSubtaskApprovalGate.pending.filterNotNull().collect { request ->
-                if (isFinishing || isDestroyed) {
-                    AgentSubtaskApprovalGate.respond(request.id, false)
-                    return@collect
-                }
-                if (agentApprovalDialogId == request.id) return@collect
-                agentApprovalDialogId = request.id
-                val dialog = MaterialAlertDialogBuilder(this@PocketChatActivity)
-                    .setTitle(getString(R.string.agent_subtask_approval_title, request.providerName))
-                    .setMessage(getString(R.string.agent_subtask_approval_message, request.task))
-                    .setPositiveButton(R.string.agent_subtask_approve) { _, _ ->
-                        AgentSubtaskApprovalGate.respond(request.id, true)
+            var dialog: androidx.appcompat.app.AlertDialog? = null
+            try {
+                AgentSubtaskApprovalGate.pending.collect { request ->
+                    if (request == null) {
+                        dialog?.dismiss()
+                        dialog = null
+                        return@collect
                     }
-                    .setNegativeButton(R.string.agent_subtask_decline) { _, _ ->
+                    if (isFinishing || isDestroyed) {
                         AgentSubtaskApprovalGate.respond(request.id, false)
+                        return@collect
                     }
-                    .setOnCancelListener {
-                        AgentSubtaskApprovalGate.respond(request.id, false)
-                    }
-                    .create()
-                dialog.setOnDismissListener {
-                    AgentSubtaskApprovalGate.respond(request.id, false)
-                    agentApprovalDialogId = null
+                    val approvalDialog = MaterialAlertDialogBuilder(this@PocketChatActivity)
+                        .setTitle(getString(R.string.agent_subtask_approval_title, request.providerName))
+                        .setMessage(getString(R.string.agent_subtask_approval_message, request.task))
+                        .setPositiveButton(R.string.agent_subtask_approve) { _, _ ->
+                            AgentSubtaskApprovalGate.respond(request.id, true)
+                        }
+                        .setNegativeButton(R.string.agent_subtask_decline) { _, _ ->
+                            AgentSubtaskApprovalGate.respond(request.id, false)
+                        }
+                        .setOnCancelListener { AgentSubtaskApprovalGate.respond(request.id, false) }
+                        .create()
+                    approvalDialog.setOnDismissListener { AgentSubtaskApprovalGate.respond(request.id, false) }
+                    dialog = approvalDialog
+                    approvalDialog.show()
                 }
-                dialog.show()
+            } finally {
+                dialog?.dismiss()
             }
         }
     }

@@ -12,6 +12,7 @@ internal class LocalAgentFeature(
 ) {
     private val attachments = AttachmentRepository(context.applicationContext)
     private val providerStore = AgentProviderStore(context.applicationContext)
+    private val profileStore = AgentProfileStore(context.applicationContext)
     private val workspace = AgentWorkspace(context.applicationContext)
 
     val tools: List<ExternalToolDefinition> = buildList {
@@ -54,6 +55,18 @@ internal class LocalAgentFeature(
                 parametersJson = """{"type":"object","properties":{"task":{"type":"string","minLength":1,"maxLength":4000}},"required":["task"],"additionalProperties":false}"""
             ))
         }
+        if (profileStore.load().isNotEmpty()) {
+            add(ExternalToolDefinition(
+                name = "list_delegate_agents",
+                description = "List named remote agents available for an approved subtask.",
+                parametersJson = """{"type":"object","properties":{},"additionalProperties":false}"""
+            ))
+            add(ExternalToolDefinition(
+                name = "delegate_to_agent",
+                description = "Ask a named remote agent to perform a subtask. The user must approve the task and assigned skill instructions before anything is sent.",
+                parametersJson = """{"type":"object","properties":{"agent_id":{"type":"string"},"task":{"type":"string","minLength":1,"maxLength":4000}},"required":["agent_id","task"],"additionalProperties":false}"""
+            ))
+        }
         add(ExternalToolDefinition(
             name = "delegate_local_subtask",
             description = "Ask the selected on-device model to independently analyze a short subtask. Requires the user's explicit approval; the child receives only the task text and cannot call tools.",
@@ -67,7 +80,7 @@ internal class LocalAgentFeature(
     ): String {
         val arguments = JSONObject(call.argumentsJson)
         if (call.name !in setOf("search_attached_document", "delegate_subtask", "delegate_local_subtask",
-                "read_workspace_file", "create_workspace_file")) {
+                "read_workspace_file", "create_workspace_file", "delegate_to_agent")) {
             require(arguments.length() == 0) { "The ${call.name} tool does not accept arguments." }
         }
         return when (call.name) {
@@ -81,9 +94,21 @@ internal class LocalAgentFeature(
             "create_workspace_file" -> createWorkspaceFile(arguments)
             "search_attached_document" -> searchAttachedDocument(arguments)
             "delegate_subtask" -> delegateSubtask(arguments)
+            "list_delegate_agents" -> profileStore.load().joinToString("\n") { "${it.id}: ${it.name}" }
+            "delegate_to_agent" -> delegateToAgent(arguments)
             "delegate_local_subtask" -> delegateLocalSubtask(arguments, runLocalSubtask)
             else -> error("Unsupported local agent tool: ${call.name}")
         }
+    }
+
+    private suspend fun delegateToAgent(arguments: JSONObject): String {
+        val task = arguments.getString("task").trim()
+        require(task.isNotBlank() && task.length <= AgentProviderStore.MAX_TASK_CHARS) { "Invalid subtask." }
+        val request = profileStore.prepareRequest(arguments.getString("agent_id"), task)
+        if (!AgentSubtaskApprovalGate.request(request.providerName, request.approvalText())) {
+            return "The user declined to send this subtask. No data was sent."
+        }
+        return providerStore.runSubtask(request)
     }
 
     private suspend fun createWorkspaceFile(arguments: JSONObject): String {
@@ -107,10 +132,13 @@ internal class LocalAgentFeature(
         }
         val provider = providerStore.loadConfig()
         require(providerStore.isConfigured()) { "Configure a compatible API provider first." }
-        if (!AgentSubtaskApprovalGate.request(provider.name, task)) {
+        val request = AgentRemoteRequest(
+            AgentProviderStore.LEGACY_ID, provider.name, provider.endpoint, provider.model, task, ""
+        )
+        if (!AgentSubtaskApprovalGate.request(provider.name, request.approvalText())) {
             return "The user declined to send this subtask to the remote provider. Continue without it."
         }
-        return providerStore.runSubtask(task)
+        return providerStore.runSubtask(request)
     }
 
     private suspend fun delegateLocalSubtask(
@@ -160,6 +188,9 @@ internal class LocalAgentFeature(
                 " You may propose one independent remote subtask using delegate_subtask, but the user " +
                     "must approve each request. Never include unrelated chat history or secrets in the task."
             )
+        }
+        if (profileStore.load().isNotEmpty()) {
+            append(" You may list named agents and propose a subtask to one; each request requires user approval.")
         }
         append(
             " You may propose bounded one-shot subtasks to the local model; the user must approve each one. " +
