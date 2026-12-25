@@ -35,6 +35,20 @@ class AgentToolBudgetTest {
     }
 
     @Test
+    fun toolIssuesRemainVisibleEvenIfTheModelOmitsThem() {
+        val issues = AgentToolRunIssues()
+        assertEquals("answer", issues.appendTo("answer"))
+        issues.failed("read_project_file")
+        issues.failed("read_project_file")
+        issues.skipped()
+        val result = issues.appendTo("answer")
+        assertTrue(result.contains("read_project_file"))
+        assertTrue(result.contains("not confirmed"))
+        assertTrue(result.contains("not executed"))
+        assertEquals(1, Regex("read_project_file").findAll(result).count())
+    }
+
+    @Test
     fun failedToolReportsFailureWithoutClaimingSuccess() = runBlocking {
         var failure: Exception? = null
         val result = executeAgentToolSafely({ failure = it }) {

@@ -16,6 +16,30 @@ internal class AgentToolBudget(extended: Boolean) {
     }
 }
 
+internal class AgentToolRunIssues {
+    private val failedTools = linkedSetOf<String>()
+    private var skippedCalls = false
+
+    fun failed(name: String) {
+        failedTools += name.take(80).filter { it.isLetterOrDigit() || it == '_' || it == '-' }
+            .ifEmpty { "unknown tool" }
+    }
+
+    fun skipped() {
+        skippedCalls = true
+    }
+
+    fun appendTo(answer: String): String {
+        val notices = buildList {
+            if (failedTools.isNotEmpty()) {
+                add("Some tool calls failed or were not confirmed: ${failedTools.joinToString()}.")
+            }
+            if (skippedCalls) add("Some tool calls were not executed because the tool limit was reached.")
+        }
+        return (listOf(answer) + notices).filter(String::isNotBlank).joinToString("\n\n")
+    }
+}
+
 internal suspend fun executeAgentToolSafely(
     onFailure: (Exception) -> Unit,
     execute: suspend () -> String

@@ -905,6 +905,7 @@ class PersistentChatController(
         var history = request.history
         val sources = webFeature?.createSourcesState()
         val budget = AgentToolBudget(request.extendedLocalAgent)
+        val issues = AgentToolRunIssues()
         repeat(budget.maxRounds + 1) { round ->
             val canCallTools = budget.canOfferTools(round)
             val response = streamReplyWithinBudget(
@@ -928,7 +929,7 @@ class PersistentChatController(
                     listOf(response.text, "The agent reached its tool limit before it could finish. " +
                         "No further tools were run.").filter(String::isNotBlank).joinToString("\n\n")
                 } else response.text
-                return response.copy(text = answer + sources?.markdown(answer).orEmpty())
+                return response.copy(text = issues.appendTo(answer + sources?.markdown(answer).orEmpty()))
             }
 
             history = history + ChatTurn(
@@ -943,10 +944,12 @@ class PersistentChatController(
                     else "Using ${call.name.replace('_', ' ')}…"
                 )
                 val result = if (!budget.tryAcquire()) {
+                    issues.skipped()
                     "Tool limit reached. This call was not executed."
                 } else withContext(Dispatchers.IO) {
                     executeAgentToolSafely(
                         onFailure = { error ->
+                            issues.failed(call.name)
                             Log.w(TAG, "Agent tool ${call.name} failed: ${error.javaClass.simpleName}")
                         }
                     ) {
