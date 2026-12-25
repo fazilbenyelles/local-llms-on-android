@@ -221,7 +221,7 @@ class ToolExecutor(
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
         context.startActivity(intent)
-        return "Générateur d'image local ouvert dans Pocket LLM avec la description préremplie. Confirme la génération dans l'interface."
+        return "Générateur d'image local ouvert. Le prompt est prérempli dans la zone de saisie de Pocket LLM ; confirme la génération dans son interface."
     }
 
     private companion object {
