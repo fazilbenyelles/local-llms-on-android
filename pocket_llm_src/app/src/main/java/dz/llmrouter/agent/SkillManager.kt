@@ -10,6 +10,43 @@ data class SkillSpec(
     val description: String,
     val content: String,
     val builtin: Boolean = true
+),
+SkillSpec(
+    id = "local_model_management",
+    title = "Gestion des modèles locaux",
+    category = "Local",
+    description = "Utiliser le modèle local chargé dans Pocket LLM.",
+    content = """
+# Modèles locaux
+- Le serveur LAN de Pocket LLM expose GET /v1/models et POST /v1/chat/completions.
+- L'authentification utilise le mot de passe LAN comme Bearer.
+- Pour changer ou charger un modèle, demander à l'utilisateur d'ouvrir Pocket LLM.
+""".trimIndent()
+),
+SkillSpec(
+    id = "offline_multimodal",
+    title = "Outils multimodaux hors-ligne",
+    category = "Local",
+    description = "Identifier les fonctions multimodales disponibles dans Pocket LLM.",
+    content = """
+# Multimodal local
+- Pocket LLM propose OCR, PDF, transcription, traduction et génération d'image dans son interface.
+- Le serveur LAN ne fournit pas de routes dédiées pour ces opérations.
+- Si un outil local n'est pas disponible, demander à l'utilisateur d'utiliser l'interface Pocket LLM.
+""".trimIndent()
+),
+SkillSpec(
+    id = "hybrid_routing",
+    title = "Routage hybride cloud/local",
+    category = "Meta",
+    description = "Choisir entre cloud et local selon les besoins.",
+    content = """
+# Routage hybride
+- Hybride : cloud puis local.
+- Local d'abord : local prioritaire.
+- Hors-ligne : modèle local uniquement.
+- Pour des données sensibles, choisir explicitement le mode hors-ligne.
+""".trimIndent()
 )
 
 class SkillManager(context: Context, private val ws: LocalWorkspace) {
