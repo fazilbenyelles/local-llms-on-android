@@ -40,10 +40,13 @@ class AgentToolBudgetTest {
         assertEquals("answer", issues.appendTo("answer"))
         issues.failed("read_project_file")
         issues.failed("read_project_file")
+        issues.shortened("delegate_to_agents")
         issues.skipped()
         val result = issues.appendTo("answer")
         assertTrue(result.contains("read_project_file"))
         assertTrue(result.contains("not confirmed"))
+        assertTrue(result.contains("delegate_to_agents"))
+        assertTrue(result.contains("shortened"))
         assertTrue(result.contains("not executed"))
         assertEquals(1, Regex("read_project_file").findAll(result).count())
     }

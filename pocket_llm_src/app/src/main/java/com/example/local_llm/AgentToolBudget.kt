@@ -18,11 +18,15 @@ internal class AgentToolBudget(extended: Boolean) {
 
 internal class AgentToolRunIssues {
     private val failedTools = linkedSetOf<String>()
+    private val shortenedTools = linkedSetOf<String>()
     private var skippedCalls = false
 
     fun failed(name: String) {
-        failedTools += name.take(80).filter { it.isLetterOrDigit() || it == '_' || it == '-' }
-            .ifEmpty { "unknown tool" }
+        failedTools += safeName(name)
+    }
+
+    fun shortened(name: String) {
+        shortenedTools += safeName(name)
     }
 
     fun skipped() {
@@ -34,10 +38,16 @@ internal class AgentToolRunIssues {
             if (failedTools.isNotEmpty()) {
                 add("Some tool calls failed or were not confirmed: ${failedTools.joinToString()}.")
             }
+            if (shortenedTools.isNotEmpty()) {
+                add("Some tool results were shortened: ${shortenedTools.joinToString()}.")
+            }
             if (skippedCalls) add("Some tool calls were not executed because the tool limit was reached.")
         }
         return (listOf(answer) + notices).filter(String::isNotBlank).joinToString("\n\n")
     }
+
+    private fun safeName(name: String): String =
+        name.take(80).filter { it.isLetterOrDigit() || it == '_' || it == '-' }.ifEmpty { "unknown tool" }
 }
 
 internal suspend fun executeAgentToolSafely(

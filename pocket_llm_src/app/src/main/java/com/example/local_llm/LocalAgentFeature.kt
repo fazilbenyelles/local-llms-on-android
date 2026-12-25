@@ -76,7 +76,8 @@ internal class LocalAgentFeature(
                 parametersJson = """{"type":"object","properties":{"task":{"type":"string","minLength":1,"maxLength":4000}},"required":["task"],"additionalProperties":false}"""
             ))
         }
-        if (profileStore.load().isNotEmpty()) {
+        val profiles = profileStore.load()
+        if (profiles.isNotEmpty()) {
             add(ExternalToolDefinition(
                 name = "list_delegate_agents",
                 description = "List named remote agents available for an approved subtask.",
@@ -87,6 +88,13 @@ internal class LocalAgentFeature(
                 description = "Ask a named remote agent to perform a subtask. The user must approve the task and assigned skill instructions before anything is sent.",
                 parametersJson = """{"type":"object","properties":{"agent_id":{"type":"string"},"task":{"type":"string","minLength":1,"maxLength":4000}},"required":["agent_id","task"],"additionalProperties":false}"""
             ))
+            if (profiles.size >= 2) {
+                add(ExternalToolDefinition(
+                    name = "delegate_to_agents",
+                    description = "Run two to four independent subtasks concurrently with different named remote agents. The user must approve every task, destination and assigned skill before anything is sent. The agents cannot call tools.",
+                    parametersJson = """{"type":"object","properties":{"assignments":{"type":"array","minItems":2,"maxItems":4,"items":{"type":"object","properties":{"agent_id":{"type":"string"},"task":{"type":"string","minLength":1,"maxLength":4000}},"required":["agent_id","task"],"additionalProperties":false}}},"required":["assignments"],"additionalProperties":false}"""
+                ))
+            }
         }
         add(ExternalToolDefinition(
             name = "delegate_local_subtask",
@@ -97,11 +105,13 @@ internal class LocalAgentFeature(
 
     suspend fun execute(
         call: ExternalToolCall,
+        onPartialFailure: (String) -> Unit = {},
+        onTruncated: (String) -> Unit = {},
         runLocalSubtask: suspend (String) -> String
     ): String {
         val arguments = JSONObject(call.argumentsJson)
         if (call.name !in setOf("search_attached_document", "delegate_subtask", "delegate_local_subtask",
-                "read_workspace_file", "create_workspace_file", "delegate_to_agent",
+                "read_workspace_file", "create_workspace_file", "delegate_to_agent", "delegate_to_agents",
                 "list_project_files", "read_project_file")) {
             require(arguments.length() == 0) { "The ${call.name} tool does not accept arguments." }
         }
@@ -132,6 +142,7 @@ internal class LocalAgentFeature(
             "delegate_subtask" -> delegateSubtask(arguments)
             "list_delegate_agents" -> profileStore.load().joinToString("\n") { "${it.id}: ${it.name}" }
             "delegate_to_agent" -> delegateToAgent(arguments)
+            "delegate_to_agents" -> delegateToAgents(arguments, onPartialFailure, onTruncated)
             "delegate_local_subtask" -> delegateLocalSubtask(arguments, runLocalSubtask)
             else -> error("Unsupported local agent tool: ${call.name}")
         }
@@ -145,6 +156,45 @@ internal class LocalAgentFeature(
             return "The user declined to send this subtask. No data was sent."
         }
         return providerStore.runSubtask(request)
+    }
+
+    private suspend fun delegateToAgents(
+        arguments: JSONObject,
+        onPartialFailure: (String) -> Unit,
+        onTruncated: (String) -> Unit
+    ): String {
+        val assignments = arguments.getJSONArray("assignments")
+        require(assignments.length() in 2..4) { "Choose between two and four agents." }
+        val profiles = profileStore.load().associateBy(AgentProfile::id)
+        val members = (0 until assignments.length()).map { index ->
+            val assignment = assignments.getJSONObject(index)
+            val id = assignment.getString("agent_id")
+            val task = assignment.getString("task").trim()
+            require(task.isNotEmpty() && task.length <= AgentProviderStore.MAX_TASK_CHARS) { "Invalid subtask." }
+            val profile = profiles[id] ?: error("Agent not found.")
+            AgentTeamRequest(id, profile.name, profileStore.prepareRequest(id, task))
+        }
+        val results = runApprovedAgentTeam(
+            members,
+            approve = { approval -> AgentSubtaskApprovalGate.request("multiple agents", approval) },
+            execute = providerStore::runSubtask
+        ) ?: return "The user declined these subtasks. No data was sent."
+
+        return JSONArray(members.zip(results).map { (member, result) ->
+            val item = JSONObject().put("agent_id", member.agentId).put("agent_name", member.agentName)
+            result.fold(
+                onSuccess = { response ->
+                    if (response.length > TEAM_RESPONSE_CHARS) onTruncated("delegate_to_agents")
+                    item.put("status", "ok")
+                        .put("response", response.take(TEAM_RESPONSE_CHARS))
+                        .put("truncated", response.length > TEAM_RESPONSE_CHARS)
+                },
+                onFailure = { error ->
+                    onPartialFailure("delegate_to_agents")
+                    item.put("status", "error").put("error", (error.message ?: "Request failed.").take(500))
+                }
+            )
+        }).toString()
     }
 
     private suspend fun createWorkspaceFile(arguments: JSONObject): String {
@@ -238,6 +288,11 @@ internal class LocalAgentFeature(
         if (profileStore.load().isNotEmpty()) {
             append(" You may list named agents and propose a subtask to one; each request requires user approval.")
         }
+        if (profileStore.load().size >= 2) {
+            append(" You may also propose two to four different agents for independent parallel subtasks. " +
+                "The user must approve all destinations, tasks and skills before any are sent. " +
+                "Report failed or truncated agent results and do not claim remote agents used tools.")
+        }
         append(
             " You may propose bounded one-shot subtasks to the local model; the user must approve each one. " +
                 "A child receives only its approved task and cannot call tools or create further agents."
@@ -246,5 +301,6 @@ internal class LocalAgentFeature(
 
     private companion object {
         const val DOCUMENT_SEARCH_TOKEN_BUDGET = 1_200
+        const val TEAM_RESPONSE_CHARS = 2_000
     }
 }

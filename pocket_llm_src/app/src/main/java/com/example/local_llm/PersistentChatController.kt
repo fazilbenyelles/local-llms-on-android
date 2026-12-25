@@ -959,7 +959,9 @@ class PersistentChatController(
                                 sources?.collect(call, toolResult)
                             }
                         } else {
-                            agent.execute(call) { task ->
+                            agent.execute(
+                                call, onPartialFailure = issues::failed, onTruncated = issues::shortened
+                            ) { task ->
                                 val childRequest = request.copy(
                                     history = listOf(ChatTurn(role = ChatRole.USER, text = task)),
                                     thinkingEnabled = false,
