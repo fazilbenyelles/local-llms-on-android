@@ -57,6 +57,11 @@
     <string name="agent_key_delete_notice">Delete this key? Agents using it will need another key before they can run.</string>
     <string name="agent_key_legacy">Legacy provider</string>
     <string name="agent_profiles_title">My agents</string>
+    <string name="agent_profiles_run_multiple">Ask multiple agents</string>
+    <string name="agent_profiles_select_multiple">Select at least two agents.</string>
+    <string name="agent_profiles_multiple_providers">multiple agents</string>
+    <string name="agent_profiles_multiple_notice">The same task is sent to each selected agent after you approve every destination and its assigned skills. These agents cannot execute tools or see the chat history.</string>
+    <string name="agent_profiles_error_format">Error: %1$s</string>
     <string name="agent_profile_add">Create agent</string>
     <string name="agent_profile_edit">Edit agent</string>
     <string name="agent_profile_run">Ask this agent</string>

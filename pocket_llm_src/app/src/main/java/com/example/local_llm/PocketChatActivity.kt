@@ -6074,15 +6074,106 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
 
     private fun showAgentProfilesDialog() {
         val profiles = AgentProfileStore(this).load()
-        val labels = arrayOf(getString(R.string.agent_profile_add)) + profiles.map(AgentProfile::name).toTypedArray()
+        val canRunMultiple = profiles.size >= 2
+        val actions = listOf(getString(R.string.agent_profile_add)) +
+            if (canRunMultiple) listOf(getString(R.string.agent_profiles_run_multiple)) else emptyList()
+        val labels = (actions + profiles.map(AgentProfile::name)).toTypedArray()
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.agent_profiles_title)
             .setItems(labels) { _, index ->
-                if (index == 0) showAgentProfileEditor(null)
-                else showAgentProfileActions(profiles[index - 1])
+                when {
+                    index == 0 -> showAgentProfileEditor(null)
+                    canRunMultiple && index == 1 -> showMultipleAgentSelection(profiles)
+                    else -> showAgentProfileActions(profiles[index - actions.size])
+                }
             }
             .setNegativeButton(R.string.done, null)
             .show()
+    }
+
+    private fun showMultipleAgentSelection(profiles: List<AgentProfile>) {
+        val selected = BooleanArray(profiles.size)
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.agent_profiles_run_multiple)
+            .setMultiChoiceItems(profiles.map(AgentProfile::name).toTypedArray(), selected) { _, index, checked ->
+                selected[index] = checked
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.done, null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val chosen = profiles.filterIndexed { index, _ -> selected[index] }
+                if (chosen.size < 2) {
+                    showTransientMessage(getString(R.string.agent_profiles_select_multiple))
+                } else {
+                    dialog.dismiss()
+                    showMultipleAgentTask(chosen)
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun showMultipleAgentTask(profiles: List<AgentProfile>) {
+        val taskInput = EditText(this).apply {
+            hint = getString(R.string.agent_profile_task_hint)
+            minLines = 3
+            maxLines = 8
+        }
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.agent_profiles_run_multiple)
+            .setMessage(R.string.agent_profiles_multiple_notice)
+            .setView(taskInput)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.agent_profile_run, null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val task = taskInput.text.toString().trim()
+                if (task.isBlank() || task.length > AgentProviderStore.MAX_TASK_CHARS) {
+                    showTransientMessage(getString(R.string.agent_profile_task_invalid))
+                    return@setOnClickListener
+                }
+                dialog.dismiss()
+                lifecycleScope.launch {
+                    try {
+                        val store = AgentProfileStore(this@PocketChatActivity)
+                        val requests = profiles.map { it to store.prepareRequest(it.id, task) }
+                        val approval = requests.joinToString("\n\n---\n\n") { (profile, request) ->
+                            "${profile.name}\n${request.approvalText()}"
+                        }
+                        if (!AgentSubtaskApprovalGate.request(
+                                getString(R.string.agent_profiles_multiple_providers), approval
+                            )
+                        ) return@launch
+                        showTransientMessage(getString(R.string.agent_profile_running))
+                        val results = runAgentRequests(requests.map { it.second }) { request ->
+                            AgentProviderStore(this@PocketChatActivity).runSubtask(request)
+                        }
+                        val resultText = requests.zip(results).joinToString("\n\n---\n\n") { (entry, result) ->
+                            val text = result.getOrElse { error ->
+                                getString(
+                                    R.string.agent_profiles_error_format,
+                                    error.message ?: getString(R.string.agent_profile_error)
+                                )
+                            }
+                            "${entry.first.name}\n\n$text"
+                        }
+                        MaterialAlertDialogBuilder(this@PocketChatActivity)
+                            .setTitle(R.string.agent_profiles_run_multiple)
+                            .setMessage(resultText)
+                            .setPositiveButton(R.string.done, null)
+                            .show()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        showTransientMessage(error.message ?: getString(R.string.agent_profile_error))
+                    }
+                }
+            }
+        }
+        dialog.show()
     }
 
     private fun showAgentProfileActions(profile: AgentProfile) {
