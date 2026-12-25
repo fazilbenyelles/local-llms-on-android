@@ -1,6 +1,7 @@
 package dz.llmrouter.agent
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import com.example.local_llm.AttachmentDescriptor
 import com.example.local_llm.AttachmentKind
@@ -89,7 +90,7 @@ class ToolExecutor(
                 localClient.complete("Traduis le texte de $from vers $to. Réponds uniquement avec la traduction.\n\n$text")
                     .getOrElse { "ERREUR: ${it.message}" }
             }
-            "local_image_gen" -> "La génération d'image n'est pas exposée par le serveur LAN. Ouvre Pocket LLM et utilise l'outil de génération d'image dans son interface."
+            "local_image_gen" -> openLocalImageGenerator(args.optString("prompt"))
 
             // Skills
             "list_skills" -> {
@@ -210,6 +211,22 @@ class ToolExecutor(
         )
         trunc(WhisperAttachmentTranscriber(context.applicationContext).transcribe(descriptor)
             .joinToString("\n") { it.text }, 4000)
+    }
+
+    private fun openLocalImageGenerator(prompt: String): String {
+        require(prompt.isNotBlank() && prompt.length <= 2000) { "Saisissez une description d'image de 1 à 2000 caractères." }
+        val intent = Intent(context, com.example.local_llm.PocketChatActivity::class.java).apply {
+            action = ACTION_OPEN_LOCAL_IMAGE_GENERATOR
+            putExtra(EXTRA_LOCAL_IMAGE_PROMPT, prompt)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        context.startActivity(intent)
+        return "Générateur d'image local ouvert dans Pocket LLM avec la description préremplie. Confirme la génération dans l'interface."
+    }
+
+    private companion object {
+        const val ACTION_OPEN_LOCAL_IMAGE_GENERATOR = "dz.llmrouter.OPEN_LOCAL_IMAGE_GENERATOR"
+        const val EXTRA_LOCAL_IMAGE_PROMPT = "dz.llmrouter.EXTRA_LOCAL_IMAGE_PROMPT"
     }
 
     private fun engineStatus(): String {

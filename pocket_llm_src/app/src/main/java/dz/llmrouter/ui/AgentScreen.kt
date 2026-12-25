@@ -1315,8 +1315,9 @@ private fun AddKeyDialog(repo: ProviderRepository, uriHandler: androidx.compose.
     var label by remember { mutableStateOf("") }
 
     val filtered = remember(q) {
-        if (q.isBlank()) DefaultProviders.list
-        else DefaultProviders.list.filter { it.name.contains(q, true) || it.description.contains(q, true) || it.id.contains(q, true) }
+        val providers = DefaultProviders.list.filter { it.id != "pocket_local" }
+        if (q.isBlank()) providers
+        else providers.filter { it.name.contains(q, true) || it.description.contains(q, true) || it.id.contains(q, true) }
     }
 
     AlertDialog(

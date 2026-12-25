@@ -444,6 +444,7 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
         super.onNewIntent(intent)
         setIntent(intent)
         handleSharedContent(intent)
+        handleAgentStudioImageRequest(intent)
     }
 
     /** Text or an image shared from another app, after the user chose what to do with it. */
@@ -838,6 +839,24 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
 
         TranslatorFeature.chatHost = translatorHost
         if (savedInstanceState == null) chatRecyclerView.post { handleSharedContent(intent) }
+        handleAgentStudioImageRequest(intent)
+    }
+
+    private fun handleAgentStudioImageRequest(request: Intent?) {
+        if (request?.action != "dz.llmrouter.OPEN_LOCAL_IMAGE_GENERATOR") return
+        val prompt = request.getStringExtra("dz.llmrouter.EXTRA_LOCAL_IMAGE_PROMPT").orEmpty().take(2000)
+        request.action = null
+        request.removeExtra("dz.llmrouter.EXTRA_LOCAL_IMAGE_PROMPT")
+        if (!LegalConsentStore(this).hasAcceptedCurrentVersion()) {
+            showTransientMessage(getString(R.string.share_needs_consent))
+            return
+        }
+        if (prompt.isBlank() || !ImageGenFeature.isAvailable) {
+            showTransientMessage(getString(R.string.agent_studio_image_unavailable))
+            return
+        }
+        setPromptInputText(prompt)
+        openImageGeneration(toolName = ImageTool.CREATE.name)
     }
 
     override fun onResume() {
