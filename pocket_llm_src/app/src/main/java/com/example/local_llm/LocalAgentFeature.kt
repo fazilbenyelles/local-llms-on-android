@@ -12,6 +12,7 @@ internal class LocalAgentFeature(
 ) {
     private val attachments = AttachmentRepository(context.applicationContext)
     private val providerStore = AgentProviderStore(context.applicationContext)
+    private val workspace = AgentWorkspace(context.applicationContext)
 
     val tools: List<ExternalToolDefinition> = buildList {
         add(ExternalToolDefinition(
@@ -23,6 +24,21 @@ internal class LocalAgentFeature(
             name = "get_device_info",
             description = "Get the Android device model and Android version.",
             parametersJson = """{"type":"object","properties":{},"additionalProperties":false}"""
+        ))
+        add(ExternalToolDefinition(
+            name = "list_workspace_files",
+            description = "List files created in the agent workspace on this phone.",
+            parametersJson = """{"type":"object","properties":{},"additionalProperties":false}"""
+        ))
+        add(ExternalToolDefinition(
+            name = "read_workspace_file",
+            description = "Read a UTF-8 text file from the agent workspace by file name.",
+            parametersJson = """{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false}"""
+        ))
+        add(ExternalToolDefinition(
+            name = "create_workspace_file",
+            description = "Create a new UTF-8 text file in the agent workspace. The user must approve the complete content. Existing files are never replaced.",
+            parametersJson = """{"type":"object","properties":{"name":{"type":"string"},"content":{"type":"string"}},"required":["name","content"],"additionalProperties":false}"""
         ))
         if (sessionId != null && attachmentId != null) {
             add(ExternalToolDefinition(
@@ -50,7 +66,8 @@ internal class LocalAgentFeature(
         runLocalSubtask: suspend (String) -> String
     ): String {
         val arguments = JSONObject(call.argumentsJson)
-        if (call.name !in setOf("search_attached_document", "delegate_subtask", "delegate_local_subtask")) {
+        if (call.name !in setOf("search_attached_document", "delegate_subtask", "delegate_local_subtask",
+                "read_workspace_file", "create_workspace_file")) {
             require(arguments.length() == 0) { "The ${call.name} tool does not accept arguments." }
         }
         return when (call.name) {
@@ -59,11 +76,28 @@ internal class LocalAgentFeature(
                 .joinToString("\n") { "- ${it.displayName}" }
                 .ifBlank { "No chat models are available." }
             "get_device_info" -> "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}"
+            "list_workspace_files" -> workspace.list().joinToString("\n").ifBlank { "The workspace is empty." }
+            "read_workspace_file" -> workspace.read(arguments.getString("name"))
+            "create_workspace_file" -> createWorkspaceFile(arguments)
             "search_attached_document" -> searchAttachedDocument(arguments)
             "delegate_subtask" -> delegateSubtask(arguments)
             "delegate_local_subtask" -> delegateLocalSubtask(arguments, runLocalSubtask)
             else -> error("Unsupported local agent tool: ${call.name}")
         }
+    }
+
+    private suspend fun createWorkspaceFile(arguments: JSONObject): String {
+        val name = arguments.getString("name")
+        val content = arguments.getString("content")
+        AgentWorkspace.validateName(name)
+        require(content.toByteArray(Charsets.UTF_8).size <= AgentWorkspace.MAX_FILE_BYTES) {
+            "The requested file is too large."
+        }
+        if (!AgentFileApprovalGate.request(name, content)) {
+            return "The user declined to create the file. No file was written."
+        }
+        workspace.create(name, content)
+        return "Created workspace file: $name"
     }
 
     private suspend fun delegateSubtask(arguments: JSONObject): String {
@@ -113,9 +147,9 @@ internal class LocalAgentFeature(
     fun systemInstruction(webSearchEnabled: Boolean): String = buildString {
         append(
             "You are Pocket LLM's on-device assistant, running on the selected local model. " +
-                "You may call read-only device-information tools. Never claim to have run shell commands, " +
-                "changed files, installed software, compiled code, or modified user data; those capabilities " +
-                "are not available to you."
+                "You can list and read workspace files, and create new text files after the user approves " +
+                "their complete content. Never claim to have created a file unless the tool confirms it. " +
+                "You cannot overwrite files, run shell commands, install software, or compile code."
         )
         if (sessionId != null && attachmentId != null) {
             append(" A text or PDF attachment is active; search it before answering questions about its contents.")

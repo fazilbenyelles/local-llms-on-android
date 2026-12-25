@@ -7,6 +7,14 @@ import org.junit.Test
 
 class AgentSkillDocumentParserTest {
     @Test
+    fun acceptsSkillNamesContainingDigits() {
+        val document = AgentSkillStore.AgentSkillDocumentParser.parse(
+            "---\nname: model-2026\ndescription: Help with models.\n---\nInstructions."
+        )
+        assertEquals("model-2026", requireNotNull(document).name)
+    }
+
+    @Test
     fun parsesMetadataAndKeepsOnlyInstructions() {
         val document = AgentSkillStore.AgentSkillDocumentParser.parse(
             """

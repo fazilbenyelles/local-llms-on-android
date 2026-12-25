@@ -216,7 +216,7 @@ class AgentSkillStore(context: Context) {
             val description = metadata["description"]?.trim().orEmpty()
             require(
                 name.length in 1..64 &&
-                    name.all { it == '-' || it.isLetterOrDigit() && it.isLowerCase() } &&
+                    name.all { it == '-' || it.isDigit() || it.isLetter() && it.isLowerCase() } &&
                     !name.startsWith('-') &&
                     !name.endsWith('-') &&
                     "--" !in name
@@ -355,7 +355,7 @@ class AgentSkillStore(context: Context) {
             AgentSkill(
                 "coding_assistance",
                 "Coding assistance",
-                "Help design, explain, and review code supplied in the conversation. Do not claim to edit files, run commands, or compile projects.",
+                "Help design, explain, and review code. Create workspace files only with the available tool and user approval; do not claim to run commands or compile projects.",
                 builtIn = true
             )
         )

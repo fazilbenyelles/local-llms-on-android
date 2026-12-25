@@ -633,6 +633,7 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
             true
         }
         observeAgentSubtaskApprovals()
+        observeAgentFileApprovals()
         updateAgentModeButton()
         // Web search is a Pro feature: the free build has no implementation, so hide the chip.
         webSearchButton.visibility = if (WebSearchFeature.isAvailable) View.VISIBLE else View.GONE
@@ -4875,6 +4876,11 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
             }
         })
 
+        findViewById<View>(R.id.drawerAgentRow).setOnClickListener {
+            drawerLayout.closeDrawer(GravityCompat.START)
+            drawerLayout.post { showAgentManagerMenu() }
+        }
+
         findViewById<View>(R.id.drawerLanServerRow).visibility =
             if (LanServerFeature.isAvailable) View.VISIBLE else View.GONE
         findViewById<View>(R.id.drawerLanServerRow).setOnClickListener {
@@ -5899,7 +5905,6 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
         val skills = store.load()
         val dialog = MaterialAlertDialogBuilder(this)
             .setTitle(R.string.agent_library_title)
-            .setMessage(R.string.agent_library_description)
             .setMultiChoiceItems(
                 skills.map { "${it.name}${if (it.builtIn) " · Pocket" else " · Personal"}" }.toTypedArray(),
                 skills.map(AgentSkill::enabled).toBooleanArray()
@@ -5917,13 +5922,101 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.agent_manager_title)
             .setItems(arrayOf(
+                getString(R.string.agent_workspace_title),
                 getString(R.string.agent_library_title),
                 getString(R.string.agent_provider_settings)
             )) { _, index ->
-                if (index == 0) showAgentLibraryDialog() else showAgentProviderDialog()
+                when (index) {
+                    0 -> showAgentWorkspaceDialog()
+                    1 -> showAgentLibraryDialog()
+                    else -> showAgentProviderDialog()
+                }
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
+    }
+
+    private fun showAgentWorkspaceDialog() {
+        lifecycleScope.launch {
+            val result = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { AgentWorkspace(this@PocketChatActivity).list() }
+            }
+            result.onSuccess { files ->
+                val location = getString(
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                        R.string.agent_workspace_public_location
+                    } else {
+                        R.string.agent_workspace_legacy_location
+                    }
+                )
+                val builder = MaterialAlertDialogBuilder(this@PocketChatActivity)
+                    .setTitle("${getString(R.string.agent_workspace_title)}\n$location")
+                    .setNegativeButton(R.string.done, null)
+                if (files.isNotEmpty()) {
+                    builder.setItems(files.toTypedArray()) { _, index ->
+                        showAgentWorkspaceFile(files[index])
+                    }
+                } else {
+                    builder.setMessage(R.string.agent_workspace_empty)
+                }
+                builder.show()
+            }.onFailure { error ->
+                showTransientMessage(error.message ?: getString(R.string.agent_workspace_error))
+            }
+        }
+    }
+
+    private fun showAgentWorkspaceFile(name: String) {
+        lifecycleScope.launch {
+            val result = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { AgentWorkspace(this@PocketChatActivity).read(name) }
+            }
+            result.onSuccess { content ->
+                MaterialAlertDialogBuilder(this@PocketChatActivity)
+                    .setTitle(name)
+                    .setMessage(content.ifEmpty { getString(R.string.agent_workspace_file_empty) })
+                    .setPositiveButton(R.string.done, null)
+                    .setNeutralButton(R.string.back) { _, _ -> showAgentWorkspaceDialog() }
+                    .show()
+            }.onFailure { error ->
+                showTransientMessage(error.message ?: getString(R.string.agent_workspace_error))
+            }
+        }
+    }
+
+    private fun observeAgentFileApprovals() {
+        lifecycleScope.launch {
+            var dialog: androidx.appcompat.app.AlertDialog? = null
+            try {
+                AgentFileApprovalGate.pending.collect { request ->
+                    if (request == null) {
+                        dialog?.dismiss()
+                        dialog = null
+                        return@collect
+                    }
+                    if (isFinishing || isDestroyed) {
+                        AgentFileApprovalGate.respond(request.id, false)
+                        return@collect
+                    }
+                    val approvalDialog = MaterialAlertDialogBuilder(this@PocketChatActivity)
+                        .setTitle(R.string.agent_file_approval_title)
+                        .setMessage(getString(R.string.agent_file_approval_message, request.name, request.content))
+                        .setPositiveButton(R.string.agent_file_approve) { _, _ ->
+                            AgentFileApprovalGate.respond(request.id, true)
+                        }
+                        .setNegativeButton(R.string.cancel) { _, _ ->
+                            AgentFileApprovalGate.respond(request.id, false)
+                        }
+                        .setOnCancelListener { AgentFileApprovalGate.respond(request.id, false) }
+                        .create()
+                    approvalDialog.setOnDismissListener { AgentFileApprovalGate.respond(request.id, false) }
+                    dialog = approvalDialog
+                    approvalDialog.show()
+                }
+            } finally {
+                dialog?.dismiss()
+            }
+        }
     }
 
     private fun showAgentProviderDialog() {

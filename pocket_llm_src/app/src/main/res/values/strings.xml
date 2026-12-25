@@ -32,7 +32,16 @@
     <string name="agent_skill_import_failed">Could not import that skill.</string>
     <string name="agent_skill_refresh">Refresh from source URL</string>
     <string name="agent_manager_title">Agent settings</string>
-    <string name="agent_provider_settings">Remote subtask provider</string>
+    <string name="agent_workspace_title">Agent workspace</string>
+    <string name="agent_workspace_public_location">Downloads/PocketLLM</string>
+    <string name="agent_workspace_legacy_location">App storage/Documents/PocketLLM (removed when the app is uninstalled)</string>
+    <string name="agent_workspace_empty">No files yet. Turn on Agent in chat and ask it to create a text file.</string>
+    <string name="agent_workspace_file_empty">This file is empty.</string>
+    <string name="agent_workspace_error">Could not access the agent workspace.</string>
+    <string name="agent_file_approval_title">Create this workspace file?</string>
+    <string name="agent_file_approval_message">File: %1$s\n\nReview the complete contents below. Existing files are never replaced.\n\n%2$s</string>
+    <string name="agent_file_approve">Create file</string>
+    <string name="agent_provider_settings">API key and remote provider</string>
     <string name="agent_provider_notice">Configure an OpenAI-compatible chat-completions endpoint. Only a subtask you approve is sent; chat history and attachments are not forwarded. API keys are encrypted with Android Keystore and excluded from backup. The agnes-ai.com endpoint and compatibility could not be verified here.</string>
     <string name="agent_provider_name_hint">Provider name (e.g. Mistral or agnes-ai.com)</string>
     <string name="agent_provider_endpoint_hint">HTTPS endpoint ending in /chat/completions</string>
