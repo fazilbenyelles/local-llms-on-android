@@ -20,11 +20,13 @@ data class ChatAttachment(
     val kind: String // image | video | audio | text | file
 )
 
-class OpenAiClient {
+class OpenAiClient(followRedirects: Boolean = true) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(35, TimeUnit.SECONDS)
         .writeTimeout(40, TimeUnit.SECONDS)
+        .followRedirects(followRedirects)
+        .followSslRedirects(followRedirects)
         .build()
 
     private fun buildChatUrl(baseUrl: String): String {

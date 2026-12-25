@@ -6,7 +6,9 @@ import dz.llmrouter.data.DefaultModels
 import dz.llmrouter.data.DefaultProviders
 import dz.llmrouter.data.ProviderRepository
 import dz.llmrouter.data.RequestLog
+import dz.llmrouter.agent.LocalRoutingMode
 import dz.llmrouter.net.ChatAttachment
+import dz.llmrouter.net.LocalServerClient
 import dz.llmrouter.net.OpenAiClient
 import java.io.IOException
 import java.text.SimpleDateFormat
@@ -32,6 +34,7 @@ class FailoverEngine(
     private val repo: ProviderRepository,
     private val client: OpenAiClient = OpenAiClient()
 ) {
+    private val localClient = OpenAiClient(followRedirects = false)
     private data class VisionSpec(val providerId: String, val apiModelId: String, val label: String)
 
     private val visionSpecs = listOf(
@@ -93,8 +96,39 @@ class FailoverEngine(
         var totalAttempts = 0
 
         for (model in candidates) {
-            if (totalAttempts >= maxTotalAttempts) break
+            if (totalAttempts >= maxTotalAttempts && model.providerId != "pocket_local") continue
             val provider = DefaultProviders.find(model.providerId) ?: continue
+            if (provider.id == "pocket_local") {
+                val config = repo.projectConfig
+                if (!config.isLocalConfigured()) continue
+                if (config.localRoutingMode == LocalRoutingMode.OFFLINE_ONLY && config.localHost != "127.0.0.1" && config.localHost != "localhost") {
+                    lastError = "Le mode hors-ligne exige le serveur sur cet appareil."
+                    attempts.add(lastError)
+                    continue
+                }
+                val modelResult = LocalServerClient(config).listModels()
+                val localModel = modelResult.getOrNull()?.firstOrNull()
+                if (localModel == null) {
+                    lastError = "Pocket LLM : ${modelResult.exceptionOrNull()?.message ?: "aucun modèle disponible"}"
+                    attempts.add(lastError)
+                    continue
+                }
+                val start = System.currentTimeMillis()
+                val response = localClient.chatCompletion(config.localBaseUrl(), config.localPassword, localModel, messages, maxTokens, attachments = attachments)
+                val latency = System.currentTimeMillis() - start
+                response.onSuccess { answer ->
+                    val tokens = (messages.sumOf { it.first.length + it.second.length } + answer.length) / 4
+                    repo.recordProviderSuccess(provider.id, localModel, latency, tokens)
+                    repo.addLog(RequestLog(System.currentTimeMillis(), provider.id, provider.name, model.id, model.displayName, true, latency, "OK (~$tokens tok)"))
+                    return FailoverResult(provider.id, provider.name, model.id, model.displayName, answer, latency, attempts = attempts.toList(), tokensEstimated = tokens)
+                }
+                response.onFailure { error ->
+                    lastError = "Pocket LLM : ${error.message ?: "erreur"}"
+                    attempts.add(lastError)
+                    repo.addLog(RequestLog(System.currentTimeMillis(), provider.id, provider.name, model.id, model.displayName, false, latency, lastError))
+                }
+                continue
+            }
             val baseUrl = repo.getProviderCustomUrl(provider.id)?.takeIf { it.isNotBlank() } ?: provider.baseUrl
             if (baseUrl.isBlank()) { lastError = "${provider.name}: URL manquante"; continue }
 
@@ -197,6 +231,9 @@ class FailoverEngine(
     }
 
     fun syncAllModels(): SyncReport {
+        if (repo.projectConfig.localRoutingMode == LocalRoutingMode.OFFLINE_ONLY) {
+            return SyncReport(0, 0, listOf("Synchronisation cloud désactivée en mode hors-ligne."))
+        }
         var successCount = 0; var totalModels = 0
         val errors = mutableListOf<String>()
         val providers = DefaultProviders.list.filter {
@@ -247,6 +284,15 @@ class FailoverEngine(
     }
 
     private fun buildCandidateList(selectedId: String, requiredCapability: String?): List<AiModel> {
+        val config = repo.projectConfig
+        val local = if (config.isLocalConfigured()) listOfNotNull(DefaultModels.find("pocket_default")) else emptyList()
+        if (config.localRoutingMode == LocalRoutingMode.OFFLINE_ONLY) return local
+        val cloud = buildCloudCandidateList(selectedId, requiredCapability).filter { it.providerId != "pocket_local" }
+        if (selectedId == "pocket_default") return local
+        return if (config.localRoutingMode == LocalRoutingMode.LOCAL_FIRST) local + cloud else cloud + local
+    }
+
+    private fun buildCloudCandidateList(selectedId: String, requiredCapability: String?): List<AiModel> {
         val result = mutableListOf<AiModel>()
 
         if (requiredCapability == "vision") {
@@ -278,6 +324,7 @@ class FailoverEngine(
         val providersSorted = DefaultProviders.list.sortedBy { it.priority }
 
         for (p in providersSorted) {
+            if (p.id == "pocket_local") continue
             if (!p.requiresKey || p.id == "custom") continue
             if (repo.getActiveKeysForProvider(p.id).isEmpty()) continue
             val synced = repo.getSyncedModels(p.id).map { DefaultModels.dynamicModel(p.id, it) }

@@ -6,6 +6,7 @@ import androidx.security.crypto.MasterKey
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
+import dz.llmrouter.agent.ProjectConfig
 
 data class ApiKeyEntry(
     val id: String,
@@ -50,6 +51,7 @@ data class ProviderHealth(
 )
 
 class ProviderRepository(context: Context) {
+    val projectConfig = ProjectConfig(context.applicationContext)
     private val prefs = EncryptedSharedPreferences.create(
         context,
         "dz_llm_secure_prefs",

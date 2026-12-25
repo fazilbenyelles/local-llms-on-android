@@ -28,6 +28,8 @@ object DefaultProviders {
     ) = Provider(id, name, badge, color, baseUrl, description, freeKeyUrl, requiresKey, priority)
 
     val list = listOf(
+        p("pocket_local", "Pocket LLM (local)", "L", 0xFF10B981, "http://127.0.0.1:8080/v1",
+            "Modèle local hors-ligne — serveur LAN Pocket LLM", requiresKey = true, priority = 0),
         // === TOP fournisseurs gratuits ===
         p("agnes", "Agnes AI", "A", 0xFF6D28D9, "https://apihub.agnes-ai.com/v1/", "Multimodal gratuit · texte, image, vidéo, agent + outils", "https://agnes-ai.com", true, 0),
         p("nvidia", "NVIDIA NIM", "N", 0xFF76B900, "https://integrate.api.nvidia.com/v1/", "Free tier généreux · Llama, DeepSeek, Qwen, Nemotron", "https://build.nvidia.com/settings/api-keys", true, 1),
@@ -103,6 +105,7 @@ object DefaultProviders {
 
 object DefaultModels {
     val list = listOf(
+        AiModel("pocket_default", "Modèle local Pocket LLM", "pocket_local", "pocket_local", "Local", listOf("offline"), "local-model"),
         // ===== AGNES (priorité max : gratuit et multimodal) =====
         AiModel("agnes_30_flash", "Agnes 3.0 Flash (Agent)", "agnes", "agnes", "Frontier", listOf("outils", "vision", "raisonnement"), "agnes-3.0-flash"),
         AiModel("agnes_25_flash", "Agnes 2.5 Flash (Agent)", "agnes", "agnes", "Frontier", listOf("outils", "vision", "code"), "agnes-2.5-flash"),

@@ -1,9 +1,49 @@
 package dz.llmrouter.agent
 
 import android.content.Context
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+
+enum class LocalRoutingMode(val id: String, val title: String) {
+    HYBRID("hybrid", "Hybride (cloud puis local)"),
+    LOCAL_FIRST("local_first", "Local d'abord"),
+    OFFLINE_ONLY("offline_only", "Hors-ligne uniquement");
+
+    companion object {
+        fun fromId(id: String): LocalRoutingMode = entries.firstOrNull { it.id == id } ?: HYBRID
+    }
+}
 
 class ProjectConfig(context: Context) {
     private val prefs = context.getSharedPreferences("project_config", Context.MODE_PRIVATE)
+    private val secrets by lazy {
+        EncryptedSharedPreferences.create(
+            context.applicationContext,
+            "agent_studio_secrets",
+            MasterKey.Builder(context.applicationContext).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
+    }
+
+    var localHost: String
+        get() = prefs.getString("local_host", "127.0.0.1") ?: "127.0.0.1"
+        set(value) { prefs.edit().putString("local_host", value).apply() }
+
+    var localPort: Int
+        get() = prefs.getInt("local_port", 8080)
+        set(value) { require(value in 1..65535); prefs.edit().putInt("local_port", value).apply() }
+
+    var localPassword: String
+        get() = secrets.getString("local_password", "") ?: ""
+        set(value) { secrets.edit().putString("local_password", value).apply() }
+
+    var localRoutingMode: LocalRoutingMode
+        get() = LocalRoutingMode.fromId(prefs.getString("local_routing", "hybrid") ?: "hybrid")
+        set(value) { prefs.edit().putString("local_routing", value.id).apply() }
+
+    fun localBaseUrl(): String = "http://$localHost:$localPort/v1"
+    fun isLocalConfigured(): Boolean = localPassword.isNotBlank()
 
     var workMode: WorkMode
         get() = WorkMode.fromId(prefs.getString("work_mode", "auto") ?: "auto")

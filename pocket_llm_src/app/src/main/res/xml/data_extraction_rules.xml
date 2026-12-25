@@ -13,6 +13,9 @@
         <exclude domain="sharedpref" path="pocket_pro.xml" />
         <!-- The API-key ciphertext is bound to this install's Android Keystore key. -->
         <exclude domain="sharedpref" path="pocket_agent_provider.xml" />
+        <exclude domain="sharedpref" path="agent_studio_secrets.xml" />
+        <exclude domain="sharedpref" path="dz_llm_secure_prefs.xml" />
+        <exclude domain="sharedpref" path="project_config.xml" />
         <!-- Use <include> and <exclude> to control what is backed up.
         <include .../>
         <exclude .../>
@@ -27,5 +30,8 @@
         <exclude domain="sharedpref" path="pocket_pro.xml" />
         <!-- The API-key ciphertext is bound to this install's Android Keystore key. -->
         <exclude domain="sharedpref" path="pocket_agent_provider.xml" />
+        <exclude domain="sharedpref" path="agent_studio_secrets.xml" />
+        <exclude domain="sharedpref" path="dz_llm_secure_prefs.xml" />
+        <exclude domain="sharedpref" path="project_config.xml" />
     </device-transfer>
 </data-extraction-rules>
