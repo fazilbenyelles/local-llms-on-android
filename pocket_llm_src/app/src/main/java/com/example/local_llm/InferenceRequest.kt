@@ -20,6 +20,7 @@ data class InferenceRequest(
     val parallelToolCalls: Boolean = true,
     val allowWebTools: Boolean = false,
     val allowLocalAgent: Boolean = false,
+    val extendedLocalAgent: Boolean = false,
     val localAgentSessionId: String? = null,
     val localAgentAttachmentId: String? = null,
     /** Extra variables for the GGUF chat template (PLaMo Translate reads source_lang and target_lang). */

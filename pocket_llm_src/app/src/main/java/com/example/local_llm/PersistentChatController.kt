@@ -47,7 +47,6 @@ class PersistentChatController(
         private const val MATH_MARKDOWN_UPDATE_CHAR_STEP = 180
         private const val MATH_MARKDOWN_UPDATE_MIN_INTERVAL_MS = 650L
         private const val MAX_SYNTHESIS_ROUNDS = 8
-        private const val MAX_LOCAL_AGENT_TOOL_ROUNDS = 3
         private const val LOCAL_AGENT_SUBTASK_MAX_CHARS = 6_000
         private const val TAG = "PersistentChatController"
         private const val COMPACTING_STATUS_TEXT = "Summarizing earlier messages to stay within the context…"
@@ -93,6 +92,7 @@ class PersistentChatController(
     private var streamingAssistantTurn: ChatTurn? = null
     private var thinkingEnabled = false
     private var localAgentEnabled = false
+    private var extendedLocalAgent = false
     private var contextUsageKey: List<Any?>? = null
     private var contextUsageTokens = 0
     private var contextBreakdown = ContextBreakdown()
@@ -209,8 +209,9 @@ class PersistentChatController(
         thinkingEnabled = enabled
     }
 
-    fun setLocalAgentEnabled(enabled: Boolean) {
+    fun setLocalAgentEnabled(enabled: Boolean, extended: Boolean = false) {
         localAgentEnabled = enabled
+        extendedLocalAgent = enabled && extended
     }
 
     fun isThinkingEnabled(): Boolean {
@@ -692,6 +693,7 @@ class PersistentChatController(
                             parallelToolCalls = parallelToolCallsOverride,
                             allowWebTools = historyOverride == null && persistResult,
                             allowLocalAgent = historyOverride == null && persistResult && localAgentEnabled,
+                            extendedLocalAgent = extendedLocalAgent,
                             localAgentSessionId = currentSessionId,
                             localAgentAttachmentId = currentAttachmentContext?.attachmentId ?: activeAttachmentId,
                             templateKwargs = templateKwargs,
@@ -902,14 +904,17 @@ class PersistentChatController(
         )
         var history = request.history
         val sources = webFeature?.createSourcesState()
-        repeat(MAX_LOCAL_AGENT_TOOL_ROUNDS + 1) { round ->
-            val canCallTools = round < MAX_LOCAL_AGENT_TOOL_ROUNDS
+        val budget = AgentToolBudget(request.extendedLocalAgent)
+        repeat(budget.maxRounds + 1) { round ->
+            val canCallTools = budget.canOfferTools(round)
             val response = streamReplyWithinBudget(
                 request.copy(
                     history = history,
                     modelInstruction = listOf(
                         request.modelInstruction,
                         agent.systemInstruction(webSearchEnabled = webFeature != null),
+                        if (!canCallTools) "The tool budget is exhausted. Explain any unfinished work; " +
+                            "do not claim that unexecuted actions were completed." else "",
                         AgentSkillStore(appContext).enabledInstructions(),
                         webFeature?.systemInstruction
                     ).filterNotNull()
@@ -919,7 +924,10 @@ class PersistentChatController(
                 onPartial
             )
             if (response.toolCalls.isEmpty() || !canCallTools) {
-                val answer = response.text
+                val answer = if (!canCallTools && (response.toolCalls.isNotEmpty() || response.text.isBlank())) {
+                    listOf(response.text, "The agent reached its tool limit before it could finish. " +
+                        "No further tools were run.").filter(String::isNotBlank).joinToString("\n\n")
+                } else response.text
                 return response.copy(text = answer + sources?.markdown(answer).orEmpty())
             }
 
@@ -934,29 +942,37 @@ class PersistentChatController(
                     if (webTool) webFeature!!.statusForTool(call)
                     else "Using ${call.name.replace('_', ' ')}…"
                 )
-                val result = withContext(Dispatchers.IO) {
-                    if (webTool) {
-                        val web = checkNotNull(webFeature)
-                        web.executeTool(appContext, call).also { toolResult ->
-                            sources?.collect(call, toolResult)
+                val result = if (!budget.tryAcquire()) {
+                    "Tool limit reached. This call was not executed."
+                } else withContext(Dispatchers.IO) {
+                    executeAgentToolSafely(
+                        onFailure = { error ->
+                            Log.w(TAG, "Agent tool ${call.name} failed: ${error.javaClass.simpleName}")
                         }
-                    } else {
-                        agent.execute(call) { task ->
-                            val childRequest = request.copy(
-                                history = listOf(ChatTurn(role = ChatRole.USER, text = task)),
-                                thinkingEnabled = false,
-                                modelInstruction =
-                                    "Work independently on this approved subtask. Return concise evidence and conclusions. " +
-                                        "You have no tools and must not claim to execute commands or modify files.",
-                                imageFilePaths = emptyList(),
-                                nativeAudioInputs = emptyList(),
-                                attachmentContext = null,
-                                tools = emptyList(),
-                                allowWebTools = false,
-                                allowLocalAgent = false,
-                                maxOutputChars = LOCAL_AGENT_SUBTASK_MAX_CHARS
-                            )
-                            streamReplyWithinBudget(childRequest) {}.text
+                    ) {
+                        if (webTool) {
+                            val web = checkNotNull(webFeature)
+                            web.executeTool(appContext, call).also { toolResult ->
+                                sources?.collect(call, toolResult)
+                            }
+                        } else {
+                            agent.execute(call) { task ->
+                                val childRequest = request.copy(
+                                    history = listOf(ChatTurn(role = ChatRole.USER, text = task)),
+                                    thinkingEnabled = false,
+                                    modelInstruction =
+                                        "Work independently on this approved subtask. Return concise evidence and conclusions. " +
+                                            "You have no tools and must not claim to execute commands or modify files.",
+                                    imageFilePaths = emptyList(),
+                                    nativeAudioInputs = emptyList(),
+                                    attachmentContext = null,
+                                    tools = emptyList(),
+                                    allowWebTools = false,
+                                    allowLocalAgent = false,
+                                    maxOutputChars = LOCAL_AGENT_SUBTASK_MAX_CHARS
+                                )
+                                streamReplyWithinBudget(childRequest) {}.text
+                            }
                         }
                     }
                 }

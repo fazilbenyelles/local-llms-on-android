@@ -13,6 +13,10 @@
     <string name="agent_chat_choose">Choose chat mode</string>
     <string name="agent_chat_normal">Normal chat</string>
     <string name="agent_chat_local">Local agent with tools</string>
+    <string name="agent_chat_extended">Local agent — extended (Auto)</string>
+    <string name="agent_chat_extended_short">Agent Auto</string>
+    <string name="agent_chat_extended_notice">For each message, allow the local agent up to 8 tool rounds and 24 tool calls. It may read your workspace and any project folders you granted, which can contain secrets. Creating files and sending remote subtasks still require separate approval. This is not a shell or a background autonomous environment. Use Stop to cancel; an approved remote provider may still process a request. Long tasks use more time and memory.</string>
+    <string name="agent_chat_extended_enable">Enable extended mode</string>
     <string name="agent_chat_remote_label">Agent: %1$s</string>
     <string name="agent_chat_remote_notice">Remote agent selected. Each message is sent after approval; history and attachments are not sent, and this agent cannot run tools.</string>
     <string name="agent_chat_remove_attachments">Remove the attachment or images before asking a remote agent. They cannot receive files.</string>
