@@ -594,11 +594,13 @@ fun AgentScreen(repo: ProviderRepository, engine: FailoverEngine) {
                     3 -> HealthPanel(health, { healthTick++ }, { panel = 0 }, repo, engine, scope)
                     4 -> KeysPanel(keys, context, uriHandler, repo, engine, scope, { keysTick++ }, { showAddKeyDialog = true }, { panel = 0 })
                     5 -> ForgePanel(toolLib, onBack = { panel = 0 })
+                    6 -> LocalSettingsScreen(projectConfig, onBack = { panel = 0 })
                 }
             }
         }
 
         DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+            DropdownMenuItem(text = { Text("Local (Pocket LLM)") }, onClick = { showMenu = false; panel = 6 }, leadingIcon = { Icon(Icons.Default.OfflineBolt, null) })
             DropdownMenuItem(text = { Text("Forge (outils)") }, onClick = { showMenu = false; panel = 5 }, leadingIcon = { Icon(Icons.Default.Build, null) })
             DropdownMenuItem(text = { Text("Publier sur GitHub") }, onClick = { showMenu = false; showPublishDialog = true }, leadingIcon = { Icon(Icons.Default.CloudUpload, null) })
             DropdownMenuItem(text = { Text("Clés API") }, onClick = { showMenu = false; panel = 4; keysTick++ }, leadingIcon = { Icon(Icons.Default.Key, null) })

@@ -3,11 +3,13 @@ package dz.llmrouter.router
 import fi.iki.elonen.NanoHTTPD
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.MessageDigest
 
 class LocalApiServer(
     private val port: Int = 3001,
-    private val engine: FailoverEngine
-) : NanoHTTPD(port) {
+    private val engine: FailoverEngine,
+    private val apiToken: String = ""
+) : NanoHTTPD("127.0.0.1", port) {
 
     override fun serve(session: IHTTPSession): Response {
         if (session.method == Method.OPTIONS) {
@@ -21,8 +23,8 @@ class LocalApiServer(
                     """{"status":"ok","app":"FazilBnLLMAPI","endpoint":"http://127.0.0.1:$port/v1"}"""
                 )
             )
-            "/v1/models" -> withCors(handleModels())
-            "/v1/chat/completions" -> withCors(handleChat(session))
+            "/v1/models" -> if (isAuthorized(session)) withCors(handleModels()) else unauthorized()
+            "/v1/chat/completions" -> if (isAuthorized(session)) withCors(handleChat(session)) else unauthorized()
             else -> withCors(
                 newFixedLengthResponse(
                     Response.Status.NOT_FOUND,
@@ -32,6 +34,24 @@ class LocalApiServer(
             )
         }
     }
+
+    private fun isAuthorized(session: IHTTPSession): Boolean {
+        val token = session.headers["authorization"]
+            ?.takeIf { it.startsWith("Bearer ") }
+            ?.removePrefix("Bearer ")
+            ?.trim()
+            ?: return false
+        return apiToken.isNotBlank() &&
+            MessageDigest.isEqual(token.toByteArray(Charsets.UTF_8), apiToken.toByteArray(Charsets.UTF_8))
+    }
+
+    private fun unauthorized(): Response = withCors(
+        newFixedLengthResponse(
+            Response.Status.UNAUTHORIZED,
+            "application/json",
+            """{"error":{"message":"Bearer token required"}}"""
+        )
+    )
 
     private fun handleModels(): Response {
         val data = JSONArray()

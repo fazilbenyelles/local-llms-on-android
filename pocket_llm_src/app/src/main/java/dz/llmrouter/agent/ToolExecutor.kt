@@ -1,6 +1,19 @@
 package dz.llmrouter.agent
 
 import android.content.Context
+import android.net.Uri
+import com.example.local_llm.AttachmentDescriptor
+import com.example.local_llm.AttachmentKind
+import com.example.local_llm.AttachmentProcessingRoute
+import com.example.local_llm.AttachmentStatus
+import com.example.local_llm.OcrInput
+import com.example.local_llm.WhisperAttachmentTranscriber
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.text.PDFTextStripper
+import dz.llmrouter.net.LocalServerClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -26,6 +39,8 @@ class ToolExecutor(
 
     private val skillManager: SkillManager by lazy { SkillManager(context, workspaceManager) }
     private val githubTools: GitHubTools by lazy { GitHubTools(ProjectConfig(context)) }
+    private val projectConfig: ProjectConfig by lazy { ProjectConfig(context) }
+    private val localClient: LocalServerClient by lazy { LocalServerClient(projectConfig) }
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
@@ -58,6 +73,23 @@ class ToolExecutor(
         when (tool) {
             "engine_status" -> engineStatus()
             "list_tools" -> listTools()
+            "local_status" -> withContext(Dispatchers.IO) {
+                localClient.ping().fold(
+                    { "Serveur local OK : $it" },
+                    { "Serveur local indisponible : ${it.message}" }
+                )
+            }
+            "local_ocr" -> localOcr(args.optString("path"))
+            "local_pdf_read" -> localPdfRead(args.optString("path"))
+            "local_stt" -> localStt(args.optString("path"))
+            "local_translate" -> withContext(Dispatchers.IO) {
+                val text = args.optString("text")
+                val from = args.optString("from", "auto")
+                val to = args.optString("to", "fr")
+                localClient.complete("Traduis le texte de $from vers $to. Réponds uniquement avec la traduction.\n\n$text")
+                    .getOrElse { "ERREUR: ${it.message}" }
+            }
+            "local_image_gen" -> "La génération d'image n'est pas exposée par le serveur LAN. Ouvre Pocket LLM et utilise l'outil de génération d'image dans son interface."
 
             // Skills
             "list_skills" -> {
@@ -132,6 +164,52 @@ class ToolExecutor(
         }
     } catch (e: Exception) {
         "ERREUR outil $tool: ${e.message ?: "inconnue"}"
+    }
+
+    private suspend fun localOcr(path: String): String = withContext(Dispatchers.IO) {
+        val file = resolve(path)
+        require(file.isFile && file.length() in 1..12_000_000L) { "Image introuvable ou trop volumineuse." }
+        val input = OcrInput(context.applicationContext)
+        try {
+            trunc(input.recognizeImageUriText(Uri.fromFile(file)), 4000)
+        } finally {
+            input.close()
+        }
+    }
+
+    private suspend fun localPdfRead(path: String): String = withContext(Dispatchers.IO) {
+        val file = resolve(path)
+        require(file.isFile && file.length() in 1..30_000_000L) { "PDF introuvable ou trop volumineux." }
+        PDFBoxResourceLoader.init(context.applicationContext)
+        val text = PDDocument.load(file).use { document ->
+            require(!document.isEncrypted && document.numberOfPages in 1..80) {
+                "PDF chiffré ou dépassant 80 pages."
+            }
+            PDFTextStripper().apply { sortByPosition = true }.getText(document)
+        }
+        trunc(text, 4000)
+    }
+
+    private suspend fun localStt(path: String): String = withContext(Dispatchers.IO) {
+        val file = resolve(path)
+        require(file.isFile && file.length() in 1..100_000_000L) { "Fichier audio introuvable ou trop volumineux." }
+        val descriptor = AttachmentDescriptor(
+            sessionId = "agent-studio-local",
+            displayName = file.name,
+            mimeType = when (file.extension.lowercase()) {
+                "wav" -> "audio/wav"
+                "mp3" -> "audio/mpeg"
+                "m4a" -> "audio/mp4"
+                else -> "audio/*"
+            },
+            kind = AttachmentKind.AUDIO,
+            status = AttachmentStatus.READY,
+            processingRoute = AttachmentProcessingRoute.SHERPA_WHISPER,
+            sourcePath = file.absolutePath,
+            sizeBytes = file.length()
+        )
+        trunc(WhisperAttachmentTranscriber(context.applicationContext).transcribe(descriptor)
+            .joinToString("\n") { it.text }, 4000)
     }
 
     private fun engineStatus(): String {

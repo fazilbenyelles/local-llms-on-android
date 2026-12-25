@@ -4881,6 +4881,13 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
             drawerLayout.post { showAgentManagerMenu() }
         }
 
+        findViewById<View>(R.id.drawerAgentStudioRow).setOnClickListener {
+            drawerLayout.closeDrawer(GravityCompat.START)
+            drawerLayout.post {
+                startActivity(Intent(this, dz.llmrouter.AgentStudioActivity::class.java))
+            }
+        }
+
         findViewById<View>(R.id.drawerLanServerRow).visibility =
             if (LanServerFeature.isAvailable) View.VISIBLE else View.GONE
         findViewById<View>(R.id.drawerLanServerRow).setOnClickListener {

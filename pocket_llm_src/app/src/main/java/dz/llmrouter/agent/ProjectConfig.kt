@@ -1,6 +1,7 @@
 package dz.llmrouter.agent
 
 import android.content.Context
+import com.example.local_llm.LanServerStateStore
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 
@@ -15,12 +16,13 @@ enum class LocalRoutingMode(val id: String, val title: String) {
 }
 
 class ProjectConfig(context: Context) {
-    private val prefs = context.getSharedPreferences("project_config", Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("project_config", Context.MODE_PRIVATE)
     private val secrets by lazy {
         EncryptedSharedPreferences.create(
-            context.applicationContext,
+            appContext,
             "agent_studio_secrets",
-            MasterKey.Builder(context.applicationContext).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
+            MasterKey.Builder(appContext).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
         )
@@ -28,7 +30,10 @@ class ProjectConfig(context: Context) {
 
     var localHost: String
         get() = prefs.getString("local_host", "127.0.0.1") ?: "127.0.0.1"
-        set(value) { prefs.edit().putString("local_host", value).apply() }
+        set(value) {
+            require(value.matches(Regex("[A-Za-z0-9.-]{1,253}"))) { "Hôte local invalide." }
+            prefs.edit().putString("local_host", value).apply()
+        }
 
     var localPort: Int
         get() = prefs.getInt("local_port", 8080)
@@ -38,12 +43,22 @@ class ProjectConfig(context: Context) {
         get() = secrets.getString("local_password", "") ?: ""
         set(value) { secrets.edit().putString("local_password", value).apply() }
 
+    var localApiToken: String
+        get() = secrets.getString("local_api_token", "") ?: ""
+        set(value) { secrets.edit().putString("local_api_token", value).apply() }
+
     var localRoutingMode: LocalRoutingMode
         get() = LocalRoutingMode.fromId(prefs.getString("local_routing", "hybrid") ?: "hybrid")
         set(value) { prefs.edit().putString("local_routing", value.id).apply() }
 
     fun localBaseUrl(): String = "http://$localHost:$localPort/v1"
     fun isLocalConfigured(): Boolean = localPassword.isNotBlank()
+
+    fun syncFromPocketPrefs() {
+        if (localPassword.isBlank()) {
+            LanServerStateStore.getPassword(appContext)?.takeIf(String::isNotBlank)?.let { localPassword = it }
+        }
+    }
 
     var workMode: WorkMode
         get() = WorkMode.fromId(prefs.getString("work_mode", "auto") ?: "auto")

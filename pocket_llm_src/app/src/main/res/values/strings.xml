@@ -9,6 +9,8 @@
     <string name="send">Send</string>
     <string name="agent_mode">Agent</string>
     <string name="agent_mode_enabled">Agent mode enabled</string>
+    <string name="agent_studio_title">Agent Studio</string>
+    <string name="agent_studio_open">Ouvrir Agent Studio</string>
     <string name="agent_model_unsupported">Agent mode needs a model with native tool calling, such as a compatible LiteRT model.</string>
     <string name="agent_library_title">Agent skill library</string>
     <string name="agent_library_description">Skills are saved on this device. Custom instructions are sent to the selected model when Agent mode is on, but never executed as code. Browse the community catalog or import a raw Markdown/text skill over HTTPS; imported skills can be refreshed or removed.</string>

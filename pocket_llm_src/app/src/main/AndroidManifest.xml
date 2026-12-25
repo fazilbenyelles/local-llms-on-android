@@ -3,6 +3,7 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
@@ -35,7 +36,7 @@
         android:label="${appLabel}"
         android:roundIcon="@mipmap/ic_launcher_2_round"
         android:supportsRtl="true"
-
+        android:usesCleartextTraffic="true"
         android:theme="@style/Theme.local_llm.Light"
         tools:targetApi="31">
         <uses-native-library
@@ -62,6 +63,11 @@
             android:name=".ImageViewerActivity"
             android:exported="false"
             android:theme="@style/Theme.local_llm" />
+        <activity
+            android:name="dz.llmrouter.AgentStudioActivity"
+            android:exported="false"
+            android:label="@string/agent_studio_title"
+            android:theme="@style/Theme.local_llm.Light" />
 
         <activity
             android:name=".PocketChatActivity"

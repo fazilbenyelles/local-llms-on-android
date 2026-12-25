@@ -62,6 +62,14 @@ class ToolLibrary(context: Context) {
         // Médias
         ToolSpec("inspect_media", "Info média", "Médias", "Dimensions / type / taille des images/vidéos", """{"path":"imports/photo.jpg"}"""),
 
+        // Pocket LLM local
+        ToolSpec("local_status", "État local", "Local", "Vérifie que le serveur Pocket LLM répond", """{}"""),
+        ToolSpec("local_ocr", "OCR local", "Local", "Extrait le texte d'une image avec le moteur OCR intégré", """{"path":"imports/photo.jpg"}"""),
+        ToolSpec("local_pdf_read", "Lire PDF local", "Local", "Extrait le texte d'un PDF hors-ligne", """{"path":"imports/doc.pdf"}"""),
+        ToolSpec("local_stt", "Transcription locale", "Local", "Indique si la transcription audio locale est disponible", """{"path":"imports/audio.wav"}"""),
+        ToolSpec("local_translate", "Traduction locale", "Local", "Traduit un texte avec le modèle Pocket LLM chargé", """{"text":"Bonjour","from":"fr","to":"en"}"""),
+        ToolSpec("local_image_gen", "Image locale", "Local", "Ouvre Pocket LLM pour générer une image hors-ligne", """{"prompt":"un chat sur un toit","size":"512x512"}"""),
+
         // Skills
         ToolSpec("list_skills", "Lister skills", "Skills", "Liste les compétences (intégrées + personnalisées)", """{}"""),
         ToolSpec("read_skill", "Lire skill", "Skills", "Charge une compétence complète", """{"id":"html5_game"}"""),
