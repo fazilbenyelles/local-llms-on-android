@@ -26,5 +26,8 @@ class AgentProfileStoreTest {
         assertThrows(IllegalArgumentException::class.java) {
             AgentProfileStore.buildRequest(profile, credential.copy(id = "different"), listOf(skill), "Question")
         }
+        assertThrows(IllegalArgumentException::class.java) {
+            AgentProfileStore.buildRequest(profile, credential.copy(enabled = false), listOf(skill), "Question")
+        }
     }
 }

@@ -44,6 +44,10 @@
     <string name="agent_provider_settings">API key and remote provider</string>
     <string name="agent_keys_title">API keys</string>
     <string name="agent_key_add">Add an API key</string>
+    <string name="agent_key_edit">Edit key or endpoint</string>
+    <string name="agent_key_enable">Enable key</string>
+    <string name="agent_key_disable">Disable key</string>
+    <string name="agent_key_disabled">disabled</string>
     <string name="agent_key_custom">Custom OpenAI-compatible provider</string>
     <string name="agent_key_choose_provider">Choose a provider</string>
     <string name="agent_key_label_hint">Key label</string>

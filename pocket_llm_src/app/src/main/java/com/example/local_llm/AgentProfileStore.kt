@@ -32,7 +32,9 @@ class AgentProfileStore(context: Context) {
     fun save(id: String?, name: String, credentialId: String, model: String, skillIds: List<String>) {
         require(name.trim().length in 1..48) { "Agent names must contain 1 to 48 characters." }
         require(model.trim().length in 1..100) { "Enter a model identifier." }
-        require(AgentProviderStore(app).credentials().any { it.id == credentialId }) { "Choose an API key." }
+        require(AgentProviderStore(app).credentials().any { it.id == credentialId && it.enabled }) {
+            "Choose an enabled API key."
+        }
         val skills = AgentSkillStore(app).load()
         require(skillIds.distinct().size == skillIds.size && skillIds.all { selected -> skills.any { it.id == selected } }) {
             "One of the selected skills no longer exists."
@@ -78,6 +80,7 @@ class AgentProfileStore(context: Context) {
             task: String
         ): AgentRemoteRequest {
             require(profile.credentialId == credential.id) { "The assigned API key does not match." }
+            require(credential.enabled) { "This agent's API key is disabled." }
             require(task.isNotBlank() && task.length <= AgentProviderStore.MAX_TASK_CHARS) { "Invalid subtask." }
             val byId = skills.associateBy(AgentSkill::id)
             val instructions = profile.skillIds.joinToString("\n\n") { skillId ->

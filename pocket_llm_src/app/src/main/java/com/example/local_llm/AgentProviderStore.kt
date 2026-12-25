@@ -22,7 +22,12 @@ data class AgentProviderConfig(
     val model: String
 )
 
-data class AgentCredential(val id: String, val name: String, val endpoint: String)
+data class AgentCredential(
+    val id: String,
+    val name: String,
+    val endpoint: String,
+    val enabled: Boolean = true
+)
 
 data class AgentRemoteRequest(
     val credentialId: String,
@@ -50,7 +55,8 @@ class AgentProviderStore(context: Context) {
     fun hasApiKey(): Boolean = prefs.getString(KEY_ENCRYPTED_KEY, null) != null
 
     fun isConfigured(): Boolean =
-        hasApiKey() && loadConfig().model.isNotBlank() && validEndpoint(loadConfig().endpoint)
+        hasApiKey() && prefs.getBoolean(KEY_LEGACY_ENABLED, true) &&
+            loadConfig().model.isNotBlank() && validEndpoint(loadConfig().endpoint)
 
     fun save(config: AgentProviderConfig, apiKey: String?) {
         require(config.name.trim().length in 1..48) { "Provider name must contain 1 to 48 characters." }
@@ -77,11 +83,14 @@ class AgentProviderStore(context: Context) {
         val saved = JSONArray(prefs.getString(KEY_CREDENTIALS, "[]"))
         val result = (0 until saved.length()).map { index ->
             val item = saved.getJSONObject(index)
-            AgentCredential(item.getString("id"), item.getString("name"), item.getString("endpoint"))
+            AgentCredential(
+                item.getString("id"), item.getString("name"), item.getString("endpoint"),
+                item.optBoolean("enabled", true)
+            )
         }
         val legacy = loadConfig()
         return if (hasApiKey() && validEndpoint(legacy.endpoint) && legacy.name.isNotBlank()) {
-            listOf(AgentCredential(LEGACY_ID, legacy.name, legacy.endpoint)) + result
+            listOf(AgentCredential(LEGACY_ID, legacy.name, legacy.endpoint, prefs.getBoolean(KEY_LEGACY_ENABLED, true))) + result
         } else result
     }
 
@@ -95,10 +104,54 @@ class AgentProviderStore(context: Context) {
             .put("id", java.util.UUID.randomUUID().toString())
             .put("name", name.trim())
             .put("endpoint", endpoint.trim())
-            .put("key", encrypt(apiKey.trim())))
+            .put("key", encrypt(apiKey.trim()))
+            .put("enabled", true))
         check(prefs.edit().putString(KEY_CREDENTIALS, items.toString()).commit()) {
             "Could not save the API key."
         }
+    }
+
+    @Synchronized
+    fun updateCredential(id: String, name: String, endpoint: String, apiKey: String?) {
+        require(id != LEGACY_ID) { "Edit the legacy provider in its own settings." }
+        require(name.trim().length in 1..48) { "Key label must contain 1 to 48 characters." }
+        require(validEndpoint(endpoint)) { "Use a complete HTTPS /chat/completions URL." }
+        val items = JSONArray(prefs.getString(KEY_CREDENTIALS, "[]"))
+        var found = false
+        for (index in 0 until items.length()) {
+            val item = items.getJSONObject(index)
+            if (item.getString("id") == id) {
+                item.put("name", name.trim()).put("endpoint", endpoint.trim())
+                if (!apiKey.isNullOrBlank()) item.put("key", encrypt(apiKey.trim()))
+                found = true
+                break
+            }
+        }
+        require(found) { "API key not found." }
+        check(prefs.edit().putString(KEY_CREDENTIALS, items.toString()).commit()) {
+            "Could not update the API key."
+        }
+    }
+
+    @Synchronized
+    fun setCredentialEnabled(id: String, enabled: Boolean) {
+        if (id == LEGACY_ID) {
+            require(hasApiKey()) { "API key not found." }
+            check(prefs.edit().putBoolean(KEY_LEGACY_ENABLED, enabled).commit()) { "Could not update the API key." }
+            return
+        }
+        val items = JSONArray(prefs.getString(KEY_CREDENTIALS, "[]"))
+        var found = false
+        for (index in 0 until items.length()) {
+            val item = items.getJSONObject(index)
+            if (item.getString("id") == id) {
+                item.put("enabled", enabled)
+                found = true
+                break
+            }
+        }
+        require(found) { "API key not found." }
+        check(prefs.edit().putString(KEY_CREDENTIALS, items.toString()).commit()) { "Could not update the API key." }
     }
 
     @Synchronized
@@ -123,6 +176,7 @@ class AgentProviderStore(context: Context) {
     @Synchronized
     private fun encryptedCredential(id: String): Pair<AgentCredential, String> {
         val credential = credentials().firstOrNull { it.id == id } ?: error("API key not found.")
+        check(credential.enabled) { "This API key is disabled." }
         if (id == LEGACY_ID) {
             return credential to requireNotNull(prefs.getString(KEY_ENCRYPTED_KEY, null))
         }
@@ -247,6 +301,7 @@ class AgentProviderStore(context: Context) {
         private const val KEY_MODEL = "model"
         private const val KEY_ENCRYPTED_KEY = "encrypted_api_key"
         private const val KEY_CREDENTIALS = "credentials_v1"
+        private const val KEY_LEGACY_ENABLED = "legacy_enabled"
         private const val KEY_ALIAS = "pocket_agent_provider_key_v1"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"

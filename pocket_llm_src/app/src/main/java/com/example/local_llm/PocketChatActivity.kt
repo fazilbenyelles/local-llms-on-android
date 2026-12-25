@@ -5940,15 +5940,35 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
     private fun showAgentKeysDialog() {
         val keys = AgentProviderStore(this).credentials()
         val labels = arrayOf(getString(R.string.agent_key_add)) +
-            keys.map { "${it.name} · ${it.endpoint}" }.toTypedArray()
+            keys.map { "${it.name}${if (it.enabled) "" else " · ${getString(R.string.agent_key_disabled)}"} · ${it.endpoint}" }.toTypedArray()
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.agent_keys_title)
             .setItems(labels) { _, index ->
                 if (index == 0) {
                     showAgentKeyPresetDialog()
                 } else {
-                    val key = keys[index - 1]
-                    MaterialAlertDialogBuilder(this)
+                    showAgentKeyActions(keys[index - 1])
+                }
+            }
+            .setNeutralButton(R.string.agent_key_legacy) { _, _ -> showAgentProviderDialog() }
+            .setNegativeButton(R.string.done, null)
+            .show()
+    }
+
+    private fun showAgentKeyActions(key: AgentCredential) {
+        val toggle = getString(if (key.enabled) R.string.agent_key_disable else R.string.agent_key_enable)
+        MaterialAlertDialogBuilder(this)
+            .setTitle(key.name)
+            .setItems(arrayOf(getString(R.string.agent_key_edit), toggle, getString(R.string.delete))) { _, index ->
+                when (index) {
+                    0 -> {
+                        if (key.id == AgentProviderStore.LEGACY_ID) showAgentProviderDialog()
+                        else showAddAgentKeyDialog(key.name, key.endpoint, key)
+                    }
+                    1 -> runCatching { AgentProviderStore(this).setCredentialEnabled(key.id, !key.enabled) }
+                        .onSuccess { showAgentKeysDialog() }
+                        .onFailure { showTransientMessage(it.message ?: getString(R.string.agent_provider_save_failed)) }
+                    else -> MaterialAlertDialogBuilder(this)
                         .setTitle(key.name)
                         .setMessage(R.string.agent_key_delete_notice)
                         .setPositiveButton(R.string.delete) { _, _ ->
@@ -5960,8 +5980,7 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
                         .show()
                 }
             }
-            .setNeutralButton(R.string.agent_key_legacy) { _, _ -> showAgentProviderDialog() }
-            .setNegativeButton(R.string.done, null)
+            .setNegativeButton(R.string.cancel, null)
             .show()
     }
 
@@ -5984,7 +6003,7 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
             .show()
     }
 
-    private fun showAddAgentKeyDialog(name: String, endpoint: String) {
+    private fun showAddAgentKeyDialog(name: String, endpoint: String, existing: AgentCredential? = null) {
         val nameInput = EditText(this).apply {
             setText(name)
             hint = getString(R.string.agent_key_label_hint)
@@ -5996,7 +6015,7 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
         }
         val keyInput = EditText(this).apply {
-            hint = getString(R.string.agent_provider_key_hint)
+            hint = getString(if (existing == null) R.string.agent_provider_key_hint else R.string.agent_provider_key_saved_hint)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
         val content = LinearLayout(this).apply {
@@ -6005,7 +6024,7 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
             listOf(nameInput, endpointInput, keyInput).forEach { addView(it) }
         }
         val dialog = MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.agent_key_add)
+            .setTitle(if (existing == null) R.string.agent_key_add else R.string.agent_key_edit)
             .setMessage(R.string.agent_key_security_notice)
             .setView(content)
             .setNegativeButton(R.string.cancel, null)
@@ -6014,9 +6033,15 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
         dialog.setOnShowListener {
             dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 runCatching {
-                    AgentProviderStore(this).addCredential(
-                        nameInput.text.toString(), endpointInput.text.toString(), keyInput.text.toString()
-                    )
+                    val store = AgentProviderStore(this)
+                    if (existing == null) {
+                        store.addCredential(nameInput.text.toString(), endpointInput.text.toString(), keyInput.text.toString())
+                    } else {
+                        store.updateCredential(
+                            existing.id, nameInput.text.toString(), endpointInput.text.toString(),
+                            keyInput.text.toString().takeIf(String::isNotBlank)
+                        )
+                    }
                 }.onSuccess {
                     dialog.dismiss()
                     showAgentKeysDialog()
@@ -6062,7 +6087,7 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
     }
 
     private fun showAgentProfileEditor(profile: AgentProfile?) {
-        val keys = AgentProviderStore(this).credentials()
+        val keys = AgentProviderStore(this).credentials().filter(AgentCredential::enabled)
         if (keys.isEmpty()) {
             showTransientMessage(getString(R.string.agent_profile_needs_key))
             showAgentKeysDialog()
