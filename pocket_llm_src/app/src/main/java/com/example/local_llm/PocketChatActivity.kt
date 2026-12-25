@@ -127,6 +127,7 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
         /** Debug builds: launch with this extra set to true to see the rating card after the next answer. */
         private const val EXTRA_DEBUG_RATE_PROMPT = "debug_rate_prompt"
         private const val STATE_SETTINGS_PAGE_OPEN = "settings_page_open"
+        private const val STATE_CHAT_AGENT_ID = "chat_agent_id"
     }
 
     /** Full-page dialogs that may be open; they hide the chat's message strip. */
@@ -556,6 +557,7 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
         settingsStore = AppSettingsStore(this)
         currentSettings = settingsStore.load()
         settingsPageOpen = savedInstanceState?.getBoolean(STATE_SETTINGS_PAGE_OPEN) == true
+        selectedChatAgentId = savedInstanceState?.getString(STATE_CHAT_AGENT_ID)
         modelInstructionStore = ModelInstructionStore(this)
         modelRuntimeSettingsStore = ModelRuntimeSettingsStore(this)
         modelSelectionStore = ModelSelectionStore(this)
@@ -621,14 +623,7 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
         imageModePanel = findViewById(R.id.imageModePanel)
         webSearchButton = findViewById(R.id.webSearchButton)
         agentModeButton = findViewById(R.id.agentModeButton)
-        agentModeButton.setOnClickListener {
-            if (!agentModeEnabled && chatController?.supportsNativeToolCalling() != true) {
-                showTransientMessage(getString(R.string.agent_model_unsupported))
-                return@setOnClickListener
-            }
-            agentModeEnabled = !agentModeEnabled
-            updateAgentModeButton()
-        }
+        agentModeButton.setOnClickListener { showAgentChatModeMenu() }
         agentModeButton.setOnLongClickListener {
             showAgentManagerMenu()
             true
@@ -919,6 +914,7 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean(STATE_SETTINGS_PAGE_OPEN, settingsPageOpen)
+        outState.putString(STATE_CHAT_AGENT_ID, selectedChatAgentId)
         super.onSaveInstanceState(outState)
     }
 
@@ -1607,6 +1603,11 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
         }
 
         if (imagePreprocessingJob?.isActive == true) {
+            return
+        }
+
+        selectedChatAgentId?.let { agentId ->
+            sendRemoteAgentFromChat(controller, agentId)
             return
         }
 
@@ -5777,6 +5778,8 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
     private var webSearchTryFrom: Int? = null
     private var webSearchTryStarted = false
     private var agentModeEnabled = false
+    private var selectedChatAgentId: String? = null
+    private var agentApprovalInProgress = false
 
     /** Uses the web search try once the answer it was sent with finishes; a stopped or failed answer keeps it. */
     private fun settleWebSearchTry(state: ChatUiState) {
@@ -5890,19 +5893,108 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
         webSearchButton.contentDescription = getString(R.string.chat_chip_web)
     }
 
+    private fun showAgentChatModeMenu() {
+        val profiles = AgentProfileStore(this).load()
+        val labels = listOf(getString(R.string.agent_chat_normal), getString(R.string.agent_chat_local)) +
+            profiles.map { getString(R.string.agent_chat_remote_label, it.name) } +
+            getString(R.string.agent_manager_title)
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.agent_chat_choose)
+            .setItems(labels.toTypedArray()) { _, index ->
+                when {
+                    index == 0 -> {
+                        selectedChatAgentId = null
+                        agentModeEnabled = false
+                    }
+                    index == 1 -> {
+                        if (chatController?.supportsNativeToolCalling() != true) {
+                            showTransientMessage(getString(R.string.agent_model_unsupported))
+                            return@setItems
+                        }
+                        selectedChatAgentId = null
+                        agentModeEnabled = true
+                    }
+                    index == labels.lastIndex -> {
+                        showAgentManagerMenu()
+                        return@setItems
+                    }
+                    else -> {
+                        selectedChatAgentId = profiles[index - 2].id
+                        agentModeEnabled = false
+                        showTransientMessage(getString(R.string.agent_chat_remote_notice))
+                    }
+                }
+                updateAgentModeButton()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun sendRemoteAgentFromChat(controller: PersistentChatController, agentId: String) {
+        if (agentApprovalInProgress) return
+        if (activeAttachment != null || pendingImageInputs.isNotEmpty()) {
+            showTransientMessage(getString(R.string.agent_chat_remove_attachments))
+            return
+        }
+        val originalText = inputEditText.text.toString()
+        val task = originalText.trim()
+        if (task.isBlank() || task.length > AgentProviderStore.MAX_TASK_CHARS) {
+            showTransientMessage(getString(R.string.agent_profile_task_invalid))
+            return
+        }
+        val chatSnapshot = controller.snapshotActiveChat()
+        agentApprovalInProgress = true
+        lifecycleScope.launch {
+            try {
+                val store = AgentProfileStore(this@PocketChatActivity)
+                val profile = store.load().firstOrNull { it.id == agentId }
+                    ?: error(getString(R.string.agent_chat_missing))
+                val request = store.prepareRequest(profile.id, task)
+                if (!AgentSubtaskApprovalGate.request(request.providerName, request.approvalText())) return@launch
+                if (chatController !== controller || selectedChatAgentId != agentId ||
+                    controller.snapshotActiveChat() != chatSnapshot
+                ) {
+                    showTransientMessage(getString(R.string.agent_chat_changed))
+                    return@launch
+                }
+                if (controller.sendRemoteAgentPrompt(request, profile.name)) {
+                    if (inputEditText.text.toString() == originalText) inputEditText.text.clear()
+                    refreshDrawerSessions()
+                } else {
+                    showTransientMessage(getString(R.string.agent_chat_busy))
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                showTransientMessage(error.message ?: getString(R.string.agent_profile_error))
+            } finally {
+                agentApprovalInProgress = false
+            }
+        }
+    }
+
     private fun updateAgentModeButton() {
         if (!::agentModeButton.isInitialized) return
+        val selected = selectedChatAgentId?.let { id ->
+            AgentProfileStore(this).load().firstOrNull { it.id == id }
+        }
         val color = resolveThemeColor(
-            if (agentModeEnabled) R.attr.colorToolActive else R.attr.colorAssistantText
+            if (agentModeEnabled || selected != null) R.attr.colorToolActive else R.attr.colorAssistantText
         )
         agentModeButton.setTextColor(color)
         agentModeButton.iconTint = ColorStateList.valueOf(color)
-        agentModeButton.alpha =
-            if (chatController?.supportsNativeToolCalling() == false) 0.5f else 1f
-        agentModeButton.isSelected = agentModeEnabled
-        agentModeButton.contentDescription = getString(
-            if (agentModeEnabled) R.string.agent_mode_enabled else R.string.agent_mode
-        )
+        agentModeButton.alpha = 1f
+        agentModeButton.maxWidth = dp(180)
+        agentModeButton.maxLines = 1
+        agentModeButton.ellipsize = android.text.TextUtils.TruncateAt.END
+        agentModeButton.text = selected?.let { getString(R.string.agent_chat_remote_label, it.name) }
+            ?: getString(R.string.agent_mode)
+        agentModeButton.isSelected = agentModeEnabled || selected != null
+        agentModeButton.contentDescription = if (selected != null) {
+            getString(R.string.agent_chat_remote_label, selected.name)
+        } else {
+            getString(if (agentModeEnabled) R.string.agent_mode_enabled else R.string.agent_mode)
+        }
     }
 
     private fun showAgentLibraryDialog() {

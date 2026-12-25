@@ -87,6 +87,7 @@ class PersistentChatController(
     val state: StateFlow<ChatUiState> = _state.asStateFlow()
 
     private var generationJob: Job? = null
+    private var remoteAgentGeneration = false
     private var latestGenerationResult: CompletableDeferred<BackendResponse>? = null
     private var initializationJob: Job? = null
     private var streamingAssistantTurn: ChatTurn? = null
@@ -499,6 +500,59 @@ class PersistentChatController(
         persistCurrentSession()
 
         return startGeneration(imageFilePaths, nativeAudioInputs, attachmentContext)
+    }
+
+    fun sendRemoteAgentPrompt(request: AgentRemoteRequest, agentName: String): Boolean {
+        if (request.task.isBlank() || generationJob != null || !_state.value.isReady) return false
+
+        ensureActiveSession()
+        committedTurns += ChatTurn(
+            role = ChatRole.USER,
+            text = request.task,
+            displayText = appContext.getString(R.string.agent_chat_user_turn, agentName, request.task)
+        )
+        persistCurrentSession()
+        lastReplyUsedFiles = false
+        remoteAgentGeneration = true
+        streamingAssistantTurn = ChatTurn(
+            role = ChatRole.ASSISTANT,
+            text = "",
+            preResponseStatusText = appContext.getString(R.string.agent_profile_running),
+            isStreaming = true
+        )
+        publishState(statusMessage = "", isGenerating = true)
+
+        generationJob = scope.launch {
+            try {
+                val response = AgentProviderStore(appContext).runSubtask(request)
+                committedTurns += ChatTurn(
+                    role = ChatRole.ASSISTANT,
+                    text = response,
+                    displayText = appContext.getString(R.string.agent_chat_assistant_turn, agentName, response),
+                    renderAsMarkdown = true
+                )
+                persistCurrentSession()
+                finishedAnswers++
+                streamingAssistantTurn = null
+                publishState(isGenerating = false)
+            } catch (_: CancellationException) {
+                streamingAssistantTurn = null
+                publishState(statusMessage = appContext.getString(R.string.agent_chat_stopped), isGenerating = false)
+            } catch (error: Exception) {
+                streamingAssistantTurn = null
+                publishState(
+                    statusMessage = appContext.getString(
+                        R.string.agent_profiles_error_format,
+                        error.message ?: appContext.getString(R.string.agent_profile_error)
+                    ),
+                    isGenerating = false
+                )
+            } finally {
+                remoteAgentGeneration = false
+                generationJob = null
+            }
+        }
+        return true
     }
 
     /** Asks again for the message that got no reply, without adding it to the chat a second time. */
@@ -1178,7 +1232,7 @@ class PersistentChatController(
 
     fun cancelGeneration() {
         val job = generationJob ?: return
-        backend.cancelGeneration()
+        if (!remoteAgentGeneration) backend.cancelGeneration()
         job.cancel(CancellationException("Generation stopped by user."))
     }
 
