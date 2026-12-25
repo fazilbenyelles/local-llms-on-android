@@ -50,6 +50,8 @@
     <string name="agent_key_disabled">disabled</string>
     <string name="agent_key_custom">Custom OpenAI-compatible provider</string>
     <string name="agent_key_choose_provider">Choose a provider</string>
+    <string name="agent_key_provider_availability">Free quotas, supported models and tool calling vary by provider and may change. Check the provider before use.</string>
+    <string name="agent_key_get_key">Get an API key from the provider</string>
     <string name="agent_key_label_hint">Key label</string>
     <string name="agent_key_security_notice">Keys are encrypted with Android Keystore and excluded from backup. Only OpenAI-compatible chat-completions endpoints are supported. Verify the endpoint before saving a key.</string>
     <string name="agent_key_delete_notice">Delete this key? Agents using it will need another key before they can run.</string>

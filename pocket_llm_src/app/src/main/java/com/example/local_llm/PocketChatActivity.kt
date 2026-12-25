@@ -59,6 +59,7 @@ import android.widget.ProgressBar
 import android.widget.PopupMenu
 import android.widget.PopupWindow
 import android.widget.RadioGroup
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.TextView
@@ -4881,6 +4882,11 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
             drawerLayout.post { showAgentManagerMenu() }
         }
 
+        findViewById<View>(R.id.drawerAgentKeysRow).setOnClickListener {
+            drawerLayout.closeDrawer(GravityCompat.START)
+            drawerLayout.post { showAgentKeysDialog() }
+        }
+
         findViewById<View>(R.id.drawerLanServerRow).visibility =
             if (LanServerFeature.isAvailable) View.VISIBLE else View.GONE
         findViewById<View>(R.id.drawerLanServerRow).setOnClickListener {
@@ -5984,20 +5990,26 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
             .show()
     }
 
+    private data class AgentProviderPreset(val name: String, val endpoint: String, val keyUrl: String?)
+
+    private fun agentProviderPresets(): List<AgentProviderPreset> = listOf(
+        AgentProviderPreset("Groq", "https://api.groq.com/openai/v1/chat/completions", "https://console.groq.com/keys"),
+        AgentProviderPreset(
+            "Google AI Studio", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+            "https://aistudio.google.com/apikey"
+        ),
+        AgentProviderPreset("OpenRouter", "https://openrouter.ai/api/v1/chat/completions", "https://openrouter.ai/settings/keys"),
+        AgentProviderPreset("Mistral", "https://api.mistral.ai/v1/chat/completions", "https://console.mistral.ai/api-keys"),
+        AgentProviderPreset("Agnes AI", "https://apihub.agnes-ai.com/v1/chat/completions", null),
+        AgentProviderPreset("OpenAI", "https://api.openai.com/v1/chat/completions", "https://platform.openai.com/api-keys")
+    )
+
     private fun showAgentKeyPresetDialog() {
-        val presets = listOf(
-            "Agnes AI" to "https://apihub.agnes-ai.com/v1/chat/completions",
-            "Mistral" to "https://api.mistral.ai/v1/chat/completions",
-            "OpenRouter" to "https://openrouter.ai/api/v1/chat/completions",
-            "Groq" to "https://api.groq.com/openai/v1/chat/completions",
-            "Google AI Studio" to "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
-            "OpenAI" to "https://api.openai.com/v1/chat/completions",
-            getString(R.string.agent_key_custom) to ""
-        )
+        val presets = agentProviderPresets() + AgentProviderPreset(getString(R.string.agent_key_custom), "", null)
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.agent_key_choose_provider)
-            .setItems(presets.map { it.first }.toTypedArray()) { _, index ->
-                showAddAgentKeyDialog(presets[index].first, presets[index].second)
+            .setItems(presets.map { it.name }.toTypedArray()) { _, index ->
+                showAddAgentKeyDialog(presets[index].name, presets[index].endpoint)
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
@@ -6022,11 +6034,20 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(4), dp(20), 0)
             listOf(nameInput, endpointInput, keyInput).forEach { addView(it) }
+            agentProviderPresets().firstOrNull { it.endpoint == endpoint }?.keyUrl?.let { url ->
+                addView(MaterialButton(this@PocketChatActivity).apply {
+                    setText(R.string.agent_key_get_key)
+                    setOnClickListener { openModelCard(url) }
+                })
+            }
         }
         val dialog = MaterialAlertDialogBuilder(this)
             .setTitle(if (existing == null) R.string.agent_key_add else R.string.agent_key_edit)
-            .setMessage(R.string.agent_key_security_notice)
-            .setView(content)
+            .setMessage(
+                getString(R.string.agent_key_security_notice) + "\n\n" +
+                    getString(R.string.agent_key_provider_availability)
+            )
+            .setView(ScrollView(this).apply { addView(content) })
             .setNegativeButton(R.string.cancel, null)
             .setPositiveButton(R.string.save, null)
             .create()
