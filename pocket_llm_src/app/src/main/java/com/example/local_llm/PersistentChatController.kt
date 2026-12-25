@@ -890,15 +890,16 @@ class PersistentChatController(
         require(backend.capabilities.supportsNativeToolCalling) {
             "The selected model does not support native tool calling. Turn off Agent mode or select a compatible model."
         }
+        val webFeature = WebSearchFeature.instance?.takeIf {
+            request.allowWebTools && it.isUsable(appContext)
+        }
         val agent = LocalAgentFeature(
             appContext,
             request.localAgentSessionId,
             request.localAgentAttachmentId,
-            modelDescriptor.displayName
+            modelDescriptor.displayName,
+            projectAccessAllowed = webFeature == null
         )
-        val webFeature = WebSearchFeature.instance?.takeIf {
-            request.allowWebTools && it.isUsable(appContext)
-        }
         var history = request.history
         val sources = webFeature?.createSourcesState()
         repeat(MAX_LOCAL_AGENT_TOOL_ROUNDS + 1) { round ->

@@ -407,6 +407,28 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
         TranslatorFeature.instance?.resultChatText(result.resultCode, result.data)?.let(::setPromptInputText)
     }
 
+    private val projectTreePicker = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val data = result.data
+            val uri = data?.data
+            val flags = data?.flags ?: 0
+            val required = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+            if (uri == null || (flags and required) != required) {
+                showTransientMessage(getString(R.string.agent_projects_grant_error))
+            } else {
+                lifecycleScope.launch {
+                    val added = withContext(Dispatchers.IO) {
+                        runCatching { AgentProjects(this@PocketChatActivity).add(uri) }
+                    }
+                    added.onSuccess { showAgentProjectsDialog() }
+                        .onFailure { showTransientMessage(it.message ?: getString(R.string.agent_projects_error)) }
+                }
+            }
+        }
+    }
+
     private fun openTranslator(text: String? = null, imagePath: String? = null, pendingModelId: String? = null) {
         val feature = TranslatorFeature.instance ?: return
         translatorLauncher.launch(
@@ -6019,20 +6041,129 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.agent_manager_title)
             .setItems(arrayOf(
+                getString(R.string.agent_projects_title),
                 getString(R.string.agent_workspace_title),
                 getString(R.string.agent_library_title),
                 getString(R.string.agent_keys_title),
                 getString(R.string.agent_profiles_title)
             )) { _, index ->
                 when (index) {
-                    0 -> showAgentWorkspaceDialog()
-                    1 -> showAgentLibraryDialog()
-                    2 -> showAgentKeysDialog()
+                    0 -> showAgentProjectsDialog()
+                    1 -> showAgentWorkspaceDialog()
+                    2 -> showAgentLibraryDialog()
+                    3 -> showAgentKeysDialog()
                     else -> showAgentProfilesDialog()
                 }
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
+    }
+
+    private fun showAgentProjectsDialog() {
+        runCatching { AgentProjects(this).load() }.onSuccess { projects ->
+            val labels = listOf(getString(R.string.agent_projects_add)) + projects.map(AgentProject::name)
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.agent_projects_title)
+                .setItems(labels.toTypedArray()) { _, index ->
+                    if (index == 0) {
+                        MaterialAlertDialogBuilder(this)
+                            .setTitle(R.string.agent_projects_add)
+                            .setMessage(R.string.agent_projects_notice)
+                            .setPositiveButton(R.string.agent_projects_choose) { _, _ ->
+                                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                                    .addFlags(
+                                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                                            Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+                                    )
+                                runCatching { projectTreePicker.launch(intent) }
+                                    .onFailure { showTransientMessage(getString(R.string.agent_projects_grant_error)) }
+                            }
+                            .setNegativeButton(R.string.cancel, null)
+                            .show()
+                    } else {
+                        showAgentProjectActions(projects[index - 1])
+                    }
+                }
+                .setNegativeButton(R.string.done, null)
+                .show()
+        }.onFailure { showTransientMessage(it.message ?: getString(R.string.agent_projects_error)) }
+    }
+
+    private fun showAgentProjectActions(project: AgentProject) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(project.name)
+            .setItems(arrayOf(getString(R.string.agent_projects_browse), getString(R.string.agent_projects_remove))) { _, index ->
+                if (index == 0) {
+                    showAgentProjectDirectory(project, "")
+                } else {
+                    MaterialAlertDialogBuilder(this)
+                        .setTitle(R.string.agent_projects_remove)
+                        .setMessage(R.string.agent_projects_remove_notice)
+                        .setPositiveButton(R.string.agent_projects_remove) { _, _ ->
+                            lifecycleScope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    runCatching { AgentProjects(this@PocketChatActivity).remove(project.id) }
+                                }
+                                result.onSuccess { showAgentProjectsDialog() }
+                                    .onFailure { showTransientMessage(it.message ?: getString(R.string.agent_projects_error)) }
+                            }
+                        }
+                        .setNegativeButton(R.string.cancel, null)
+                        .show()
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun showAgentProjectDirectory(project: AgentProject, path: String) {
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { AgentProjects(this@PocketChatActivity).list(project.id, path) }
+            }
+            result.onSuccess { entries ->
+                val title = if (path.isEmpty()) project.name else "${project.name}/$path"
+                val builder = MaterialAlertDialogBuilder(this@PocketChatActivity)
+                    .setTitle(title)
+                    .setNegativeButton(R.string.done, null)
+                    .setNeutralButton(R.string.back) { _, _ ->
+                        if (path.isEmpty()) showAgentProjectActions(project)
+                        else showAgentProjectDirectory(project, path.substringBeforeLast('/', ""))
+                    }
+                if (entries.isEmpty()) {
+                    builder.setMessage(R.string.agent_projects_empty)
+                } else {
+                    builder.setItems(entries.map { if (it.isDirectory) "${it.name}/" else it.name }.toTypedArray()) { _, index ->
+                        val entry = entries[index]
+                        val nextPath = if (path.isEmpty()) entry.name else "$path/${entry.name}"
+                        runCatching { projectPathSegments(nextPath) }
+                            .onSuccess {
+                                if (entry.isDirectory) showAgentProjectDirectory(project, nextPath)
+                                else showAgentProjectFile(project, nextPath, path)
+                            }
+                            .onFailure { showTransientMessage(it.message ?: getString(R.string.agent_projects_error)) }
+                    }
+                }
+                builder.show()
+            }.onFailure { showTransientMessage(it.message ?: getString(R.string.agent_projects_error)) }
+        }
+    }
+
+    private fun showAgentProjectFile(project: AgentProject, path: String, parentPath: String) {
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { AgentProjects(this@PocketChatActivity).read(project.id, path) }
+            }
+            result.onSuccess { text ->
+                MaterialAlertDialogBuilder(this@PocketChatActivity)
+                    .setTitle(path)
+                    .setMessage(text.ifEmpty { getString(R.string.agent_workspace_file_empty) })
+                    .setNeutralButton(R.string.back) { _, _ -> showAgentProjectDirectory(project, parentPath) }
+                    .setPositiveButton(R.string.done, null)
+                    .show()
+            }.onFailure { showTransientMessage(it.message ?: getString(R.string.agent_projects_error)) }
+        }
     }
 
     private fun showAgentKeysDialog() {

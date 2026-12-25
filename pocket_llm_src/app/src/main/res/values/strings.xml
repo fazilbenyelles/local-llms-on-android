@@ -44,6 +44,16 @@
     <string name="agent_skill_import_failed">Could not import that skill.</string>
     <string name="agent_skill_refresh">Refresh from source URL</string>
     <string name="agent_manager_title">Agent settings</string>
+    <string name="agent_projects_title">Project folders</string>
+    <string name="agent_projects_add">Add a project folder</string>
+    <string name="agent_projects_choose">Choose folder</string>
+    <string name="agent_projects_notice">The local agent can read every accessible file in a selected folder, including secrets. Files are read-only and are not automatically sent to a remote agent. Project tools are disabled while web search is on; text included in a later chat may still leave the device if you use online services. This does not install a terminal or grant shell access.</string>
+    <string name="agent_projects_grant_error">Could not obtain persistent read access to that folder.</string>
+    <string name="agent_projects_error">Could not access the project folder.</string>
+    <string name="agent_projects_browse">Browse files</string>
+    <string name="agent_projects_remove">Remove project access</string>
+    <string name="agent_projects_remove_notice">Remove this folder from the project list? Its files will not be deleted.</string>
+    <string name="agent_projects_empty">This folder is empty.</string>
     <string name="agent_workspace_title">Agent workspace</string>
     <string name="agent_workspace_public_location">Downloads/PocketLLM</string>
     <string name="agent_workspace_legacy_location">App storage/Documents/PocketLLM (removed when the app is uninstalled)</string>
