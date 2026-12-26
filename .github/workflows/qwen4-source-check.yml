@@ -1,0 +1,23 @@
+name: Qwen4 source check
+
+on:
+  push:
+    paths:
+      - .github/scripts/check_qwen4_source.py
+      - .github/scripts/test_qwen4_source.py
+      - .github/workflows/qwen4-source-check.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test bundle metadata validation
+        run: python3 -m unittest discover -s .github/scripts -p test_qwen4_source.py
+      - name: Check Qwen4 source metadata
+        run: python3 .github/scripts/check_qwen4_source.py

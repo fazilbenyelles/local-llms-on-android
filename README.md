@@ -17,6 +17,8 @@ Local agent files are stored in `Downloads/PocketLLM` on Android 10 and newer, o
 
 **Qwen4-35B-A3B is not yet integrated.** The [MobiInfer Android engine](https://github.com/IPADS-SAI/Mobiinfer-Android/tree/v0.5.12) supports a roughly 25 GB Q2_K package with separately stored experts on Snapdragon Hexagon, but Oria does not yet include that engine or its multi-file downloader. MobiInfer's license includes additional terms for commercial use. Device compatibility, native acceleration and performance have not been verified in Oria. Remote providers, web search, model downloads, optional skill imports and model-gated downloads require network access and are subject to their own terms.
 
+The manually triggered **Qwen4 source check** workflow validates the source's checksum list and expert manifest against the MobiInfer v0.5.12 metadata without downloading the model. It does not install or run the model.
+
 ## Build and testing
 
 The Android project is in `pocket_llm_src`. With Android SDK, JDK 21 and the required NDK installed, run:
