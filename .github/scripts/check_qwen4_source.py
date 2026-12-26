@@ -14,6 +14,7 @@ EXPECTED_EXPERT_MANIFEST_SHA256 = "e41abfb3c50fdf45eb394b52417fcfcd7144756aed28b
 DRAFT = "models/Qwen4-35B-A3B-Dflash2-Q4_0.gguf"
 EXPECTED_DRAFT_SHA256 = "ba43e1c6c960162b23119a2f2d05908bac73a9893eaf15af233469685d2a7fe3"
 BACKBONE = "models/qwen4-les-hexagon.gguf"
+EXPECTED_CHECKSUMS_SHA256 = "2c8314a0a870b00ca2b870e41daa5e89eb008be8a2d1d06470ab789ee8f8b0c9"
 MAX_MANIFEST_BYTES = 8 * 1024 * 1024
 ENTRY = re.compile(r"([0-9a-fA-F]{64})\s+[*]?(.+)")
 
@@ -56,6 +57,17 @@ def validate_entries(entries):
         raise ValueError("The bundle does not contain 40 consecutive expert layers")
 
 
+def canonical_checksums(entries):
+    return "".join(f"{digest}  {path}\n" for path, digest in sorted(entries.items()))
+
+
+def validate_pinned_checksums(entries):
+    validate_entries(entries)
+    actual = hashlib.sha256(canonical_checksums(entries).encode("utf-8")).hexdigest()
+    if actual != EXPECTED_CHECKSUMS_SHA256:
+        raise ValueError("Qwen4 checksum list differs from the pinned bundle revision")
+
+
 def fetch(path):
     request = urllib.request.Request(f"{BASE}/{path}", headers={"User-Agent": "Oria-Qwen4-Preflight/1.0"})
     with urllib.request.urlopen(request, timeout=60) as response:
@@ -87,20 +99,20 @@ def main():
     parser.add_argument("--write-checksums", type=Path)
     args = parser.parse_args()
     entries = parse_checksums(fetch("SHA256SUMS").decode("utf-8", errors="strict"))
-    validate_entries(entries)
+    validate_pinned_checksums(entries)
     expert_manifest = fetch(EXPERT_MANIFEST)
     if hashlib.sha256(expert_manifest).hexdigest() != EXPECTED_EXPERT_MANIFEST_SHA256:
         raise ValueError("Expert manifest content does not match the pinned revision")
-    first_layer = "experts-htp-tiled/layer_000.bin"
-    if first_layer not in entries:
-        first_layer = "experts-htp-tiled/layer_001.bin"
-    for path in (BACKBONE, DRAFT, first_layer):
-        print(f"Range probe: {path} ({probe_artifact(path)} bytes)")
+    layers = sorted(path for path in entries if path.startswith("experts-htp-tiled/layer_"))
+    runtime_files = [BACKBONE, DRAFT, *layers]
+    runtime_bytes = 0
+    for path in runtime_files:
+        size = probe_artifact(path)
+        runtime_bytes += size
+        print(f"Range probe: {path} ({size} bytes)")
+    print(f"Qwen4 text runtime files: {len(runtime_files)} files, {runtime_bytes} bytes")
     if args.write_checksums:
-        args.write_checksums.write_text(
-            "".join(f"{digest}  {path}\n" for path, digest in sorted(entries.items())),
-            encoding="utf-8",
-        )
+        args.write_checksums.write_text(canonical_checksums(entries), encoding="utf-8")
     print(f"Qwen4 source verified: {len(entries)} entries and 40 expert layers.")
 
 

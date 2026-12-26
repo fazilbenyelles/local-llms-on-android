@@ -11,6 +11,7 @@ from check_qwen4_source import (
     EXPECTED_DRAFT_SHA256,
     EXPECTED_EXPERT_MANIFEST_SHA256,
     EXPERT_MANIFEST,
+    canonical_checksums,
     parse_checksums,
     validate_entries,
 )
@@ -25,6 +26,16 @@ class Qwen4SourceTest(unittest.TestCase):
         }
         entries.update({f"experts-htp-tiled/layer_{i:03}.bin": "b" * 64 for i in range(40)})
         return entries
+
+    def test_rejects_changes_to_the_pinned_checksum_set(self):
+        entries = self.valid_entries()
+        pinned = hashlib.sha256(canonical_checksums(entries).encode("utf-8")).hexdigest()
+        with patch.object(check_qwen4_source, "EXPECTED_CHECKSUMS_SHA256", pinned):
+            check_qwen4_source.validate_pinned_checksums(entries)
+        entries["experts-htp-tiled/layer_000.bin"] = "c" * 64
+        with patch.object(check_qwen4_source, "EXPECTED_CHECKSUMS_SHA256", pinned):
+            with self.assertRaises(ValueError):
+                check_qwen4_source.validate_pinned_checksums(entries)
 
     def test_accepts_valid_mobiinfer_bundle(self):
         entries = self.valid_entries()
@@ -64,10 +75,12 @@ class Qwen4SourceTest(unittest.TestCase):
         expert_hash = hashlib.sha256(expert_data).hexdigest()
         entries = self.valid_entries()
         entries[EXPERT_MANIFEST] = expert_hash
-        checksums = "\n".join(f"{digest}  {path}" for path, digest in entries.items()).encode()
+        checksums = canonical_checksums(entries).encode()
+        pinned_checksums = hashlib.sha256(checksums).hexdigest()
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "checksums.txt"
             with patch.object(check_qwen4_source, "EXPECTED_EXPERT_MANIFEST_SHA256", expert_hash), \
+                 patch.object(check_qwen4_source, "EXPECTED_CHECKSUMS_SHA256", pinned_checksums), \
                  patch.object(check_qwen4_source, "fetch", side_effect=[checksums, expert_data]), \
                  patch.object(check_qwen4_source, "probe_artifact", return_value=123), \
                  patch("sys.argv", ["check_qwen4_source.py", "--write-checksums", str(output)]):
@@ -75,6 +88,7 @@ class Qwen4SourceTest(unittest.TestCase):
             self.assertEqual(entries, parse_checksums(output.read_text()))
             output.unlink()
             with patch.object(check_qwen4_source, "EXPECTED_EXPERT_MANIFEST_SHA256", expert_hash), \
+                 patch.object(check_qwen4_source, "EXPECTED_CHECKSUMS_SHA256", pinned_checksums), \
                  patch.object(check_qwen4_source, "fetch", side_effect=[checksums, b"changed"]), \
                  patch("sys.argv", ["check_qwen4_source.py", "--write-checksums", str(output)]):
                 with self.assertRaises(ValueError):
