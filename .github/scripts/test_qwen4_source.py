@@ -2,7 +2,7 @@ import hashlib
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import check_qwen4_source
 from check_qwen4_source import (
@@ -69,6 +69,7 @@ class Qwen4SourceTest(unittest.TestCase):
             output = Path(directory) / "checksums.txt"
             with patch.object(check_qwen4_source, "EXPECTED_EXPERT_MANIFEST_SHA256", expert_hash), \
                  patch.object(check_qwen4_source, "fetch", side_effect=[checksums, expert_data]), \
+                 patch.object(check_qwen4_source, "probe_artifact", return_value=123), \
                  patch("sys.argv", ["check_qwen4_source.py", "--write-checksums", str(output)]):
                 check_qwen4_source.main()
             self.assertEqual(entries, parse_checksums(output.read_text()))
@@ -79,6 +80,20 @@ class Qwen4SourceTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     check_qwen4_source.main()
             self.assertFalse(output.exists())
+
+    def test_range_probe_rejects_non_partial_responses(self):
+        response = MagicMock()
+        response.url = "https://example.test/weight"
+        response.status = 206
+        response.headers = {"Content-Range": "bytes 0-0/123"}
+        response.read.return_value = b"x"
+        with patch.object(check_qwen4_source.urllib.request, "urlopen") as urlopen:
+            urlopen.return_value.__enter__.return_value = response
+            self.assertEqual(123, check_qwen4_source.probe_artifact(BACKBONE))
+            response.status = 200
+            with self.assertRaises(ValueError):
+                check_qwen4_source.probe_artifact(BACKBONE)
+            response.read.assert_called_with(2)
 
 
 if __name__ == "__main__":

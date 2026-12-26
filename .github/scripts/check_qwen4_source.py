@@ -67,6 +67,21 @@ def fetch(path):
     return data
 
 
+def probe_artifact(path):
+    request = urllib.request.Request(
+        f"{BASE}/{path}",
+        headers={"User-Agent": "Oria-Qwen4-Preflight/1.0", "Range": "bytes=0-0", "Accept-Encoding": "identity"},
+    )
+    with urllib.request.urlopen(request, timeout=60) as response:
+        if response.url.split(":", 1)[0].lower() != "https":
+            raise ValueError(f"{path} redirected to a non-HTTPS URL")
+        content_range = response.headers.get("Content-Range", "")
+        match = re.fullmatch(r"bytes 0-0/([1-9][0-9]*)", content_range)
+        if response.status != 206 or match is None or len(response.read(2)) != 1:
+            raise ValueError(f"{path} does not support a one-byte range request")
+        return int(match.group(1))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write-checksums", type=Path)
@@ -76,6 +91,11 @@ def main():
     expert_manifest = fetch(EXPERT_MANIFEST)
     if hashlib.sha256(expert_manifest).hexdigest() != EXPECTED_EXPERT_MANIFEST_SHA256:
         raise ValueError("Expert manifest content does not match the pinned revision")
+    first_layer = "experts-htp-tiled/layer_000.bin"
+    if first_layer not in entries:
+        first_layer = "experts-htp-tiled/layer_001.bin"
+    for path in (BACKBONE, DRAFT, first_layer):
+        print(f"Range probe: {path} ({probe_artifact(path)} bytes)")
     if args.write_checksums:
         args.write_checksums.write_text(
             "".join(f"{digest}  {path}\n" for path, digest in sorted(entries.items())),
