@@ -78,8 +78,15 @@ class ModelDownloader(
         try {
             val responseCode = connection.responseCode
             if (responseCode == HTTP_RANGE_NOT_SATISFIABLE && resumeFromBytes > 0L) {
+                if (isCompletePartialDownload(downloadFile.expectedBytes, resumeFromBytes)) {
+                    finishDownload(descriptor, downloadFile, tempFile, targetFile)
+                    onProgress(ModelDownloadProgress(downloadFile.localFileName, resumeFromBytes, resumeFromBytes))
+                    return
+                }
                 connection.disconnect()
-                tempFile.delete()
+                if (!tempFile.delete()) {
+                    throw IOException("Could not restart download of ${downloadFile.localFileName}.")
+                }
                 downloadFile(descriptor, downloadFile, onProgress)
                 return
             }
@@ -176,14 +183,7 @@ class ModelDownloader(
                 }
             }
 
-            if (targetFile.exists()) {
-                targetFile.delete()
-            }
-            check(tempFile.renameTo(targetFile)) {
-                "Failed to move downloaded file into place: ${targetFile.absolutePath}"
-            }
-            ModelDownloadManifest(modelFileResolver.getModelDirectory(descriptor))
-                .record(downloadFile.localFileName, targetFile.length())
+            finishDownload(descriptor, downloadFile, tempFile, targetFile)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -193,6 +193,22 @@ class ModelDownloader(
             cancellationHandle?.dispose()
             connection.disconnect()
         }
+    }
+
+    private fun finishDownload(
+        descriptor: ModelDescriptor,
+        downloadFile: ModelDownloadFile,
+        tempFile: File,
+        targetFile: File
+    ) {
+        if (targetFile.exists() && !targetFile.delete()) {
+            throw IOException("Could not replace ${downloadFile.localFileName}.")
+        }
+        if (!tempFile.renameTo(targetFile)) {
+            throw IOException("Failed to move downloaded file into place: ${targetFile.absolutePath}")
+        }
+        ModelDownloadManifest(modelFileResolver.getModelDirectory(descriptor))
+            .record(downloadFile.localFileName, targetFile.length())
     }
 
     private fun openConnection(
@@ -231,6 +247,9 @@ class ModelDownloader(
     }
 
 }
+
+internal fun isCompletePartialDownload(expectedBytes: Long?, downloadedBytes: Long): Boolean =
+    downloadedBytes > 0L && expectedBytes != null && downloadedBytes == expectedBytes
 
 internal fun validateDownloadContentRange(
     header: String?,

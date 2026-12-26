@@ -2,7 +2,9 @@ package com.example.local_llm
 
 import java.io.IOException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ModelDownloadRangeTest {
@@ -46,5 +48,13 @@ class ModelDownloadRangeTest {
     @Test
     fun acceptsCompletePartialResponseFromZero() {
         assertEquals(100L, validateDownloadContentRange("bytes 0-99/100", 0, 100, null))
+    }
+
+    @Test
+    fun onlyPromotesACompletePartialFileWithAKnownSize() {
+        assertTrue(isCompletePartialDownload(25_504_863_028L, 25_504_863_028L))
+        assertFalse(isCompletePartialDownload(null, 25_504_863_028L))
+        assertFalse(isCompletePartialDownload(25_504_863_028L, 25_504_863_027L))
+        assertFalse(isCompletePartialDownload(0, 0))
     }
 }

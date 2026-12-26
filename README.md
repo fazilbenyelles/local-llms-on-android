@@ -15,7 +15,7 @@ Oria is an experimental Android app for chatting with local models and using app
 
 Local agent files are stored in `Downloads/PocketLLM` on Android 10 and newer, or app-specific external `Documents/PocketLLM` on Android 7–9. These existing paths and the application ID are retained for compatibility. The local agent is not a shell or a general-purpose autonomous build environment.
 
-**Qwen4-35B-A3B is not yet integrated.** Device compatibility, native acceleration and performance have not been verified. Remote providers, web search, model downloads, optional skill imports and model-gated downloads require network access and are subject to their own terms.
+**Qwen4-35B-A3B is not yet integrated.** The [MobiInfer Android engine](https://github.com/IPADS-SAI/Mobiinfer-Android/tree/v0.5.12) supports a roughly 25 GB Q2_K package with separately stored experts on Snapdragon Hexagon, but Oria does not yet include that engine or its multi-file downloader. MobiInfer's license includes additional terms for commercial use. Device compatibility, native acceleration and performance have not been verified in Oria. Remote providers, web search, model downloads, optional skill imports and model-gated downloads require network access and are subject to their own terms.
 
 ## Build and testing
 
