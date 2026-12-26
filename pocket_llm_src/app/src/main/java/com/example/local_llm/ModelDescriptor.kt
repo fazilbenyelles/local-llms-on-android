@@ -5,8 +5,15 @@ data class ModelDownloadFile(
     val downloadUrl: String,
     val expectedBytes: Long? = null,
     /** An earlier file of this model: it keeps working until [localFileName] is on the phone. */
-    val replaces: ReplacedModelFile? = null
-)
+    val replaces: ReplacedModelFile? = null,
+    val expectedSha256: String? = null
+) {
+    init {
+        require(expectedSha256 == null || expectedSha256.matches(Regex("[0-9a-fA-F]{64}"))) {
+            "Expected SHA-256 must contain exactly 64 hexadecimal characters."
+        }
+    }
+}
 
 data class ReplacedModelFile(val localFileName: String, val expectedBytes: Long)
 

@@ -12,7 +12,10 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import kotlin.coroutines.coroutineContext
+
+private const val DOWNLOAD_BUFFER_SIZE = 128 * 1024
 
 data class ModelDownloadProgress(
     val fileName: String,
@@ -27,7 +30,6 @@ class ModelDownloader(
     companion object {
         private const val CONNECT_TIMEOUT_MS = 15_000
         private const val READ_TIMEOUT_MS = 60_000
-        private const val BUFFER_SIZE = 128 * 1024
         private const val MAX_REDIRECTS = 6
         private const val PROGRESS_STEP_BYTES = 512 * 1024L
         private const val HTTP_RANGE_NOT_SATISFIABLE = 416
@@ -132,7 +134,7 @@ class ModelDownloader(
                 BufferedInputStream(rawInput).use { input ->
                     FileOutputStream(tempFile, isResuming).use { rawOutput ->
                         BufferedOutputStream(rawOutput).use { output ->
-                            val buffer = ByteArray(BUFFER_SIZE)
+                            val buffer = ByteArray(DOWNLOAD_BUFFER_SIZE)
                             var bytesCopied = startingBytes
                             var lastReportedBytes = startingBytes
 
@@ -201,6 +203,18 @@ class ModelDownloader(
         tempFile: File,
         targetFile: File
     ) {
+        downloadFile.expectedSha256?.let { expected ->
+            if (!matchesSha256(tempFile, expected)) {
+                if (!tempFile.delete() && tempFile.exists()) {
+                    throw IOException(
+                        "SHA-256 verification failed for ${downloadFile.localFileName}, and the invalid partial file could not be discarded."
+                    )
+                }
+                throw IOException(
+                    "SHA-256 verification failed for ${downloadFile.localFileName}; the partial file was discarded."
+                )
+            }
+        }
         if (targetFile.exists() && !targetFile.delete()) {
             throw IOException("Could not replace ${downloadFile.localFileName}.")
         }
@@ -247,6 +261,22 @@ class ModelDownloader(
     }
 
 }
+
+internal fun sha256File(file: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    file.inputStream().buffered().use { input ->
+        val buffer = ByteArray(DOWNLOAD_BUFFER_SIZE)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            digest.update(buffer, 0, count)
+        }
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) }
+}
+
+internal fun matchesSha256(file: File, expectedSha256: String): Boolean =
+    sha256File(file).equals(expectedSha256, ignoreCase = true)
 
 internal fun isCompletePartialDownload(expectedBytes: Long?, downloadedBytes: Long): Boolean =
     downloadedBytes > 0L && expectedBytes != null && downloadedBytes == expectedBytes

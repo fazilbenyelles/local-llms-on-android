@@ -1,6 +1,8 @@
 package com.example.local_llm
 
+import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -56,5 +58,30 @@ class ModelDownloadRangeTest {
         assertFalse(isCompletePartialDownload(null, 25_504_863_028L))
         assertFalse(isCompletePartialDownload(25_504_863_028L, 25_504_863_027L))
         assertFalse(isCompletePartialDownload(0, 0))
+    }
+
+    @Test
+    fun verifiesExpectedSha256WithoutCaseSensitivity() {
+        val file = File.createTempFile("model-checksum", ".bin")
+        try {
+            file.writeText("model bytes")
+            val expected = MessageDigest.getInstance("SHA-256")
+                .digest("model bytes".toByteArray())
+                .joinToString("") { "%02x".format(it) }
+
+            assertTrue(matchesSha256(file, expected))
+            assertTrue(matchesSha256(file, expected.uppercase()))
+            assertFalse(matchesSha256(file, "0".repeat(64)))
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun validatesExpectedSha256Shape() {
+        assertThrows(IllegalArgumentException::class.java) {
+            ModelDownloadFile("model.gguf", "https://example.test/model.gguf", expectedSha256 = "invalid")
+        }
+        ModelDownloadFile("model.gguf", "https://example.test/model.gguf", expectedSha256 = "a".repeat(64))
     }
 }
