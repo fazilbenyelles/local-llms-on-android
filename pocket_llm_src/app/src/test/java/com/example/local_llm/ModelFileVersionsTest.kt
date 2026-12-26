@@ -15,7 +15,11 @@ class ModelFileVersionsTest {
     val temporaryFolder = TemporaryFolder()
 
     private val artifact = ModelDownloadFile(
-        "new.litertlm", "unused", expectedBytes = 200L, replaces = ReplacedModelFile("old.litertlm", 100L)
+        "new.litertlm",
+        "unused",
+        expectedBytes = 200L,
+        replaces = ReplacedModelFile("old.litertlm", 100L),
+        expectedSha256 = "a".repeat(64)
     )
 
     private fun file(name: String, bytes: Long): File = temporaryFolder.newFile(name).also { file ->
@@ -28,6 +32,7 @@ class ModelFileVersionsTest {
         assertEquals(old, ModelFileVersions.installed(temporaryFolder.root, artifact))
         assertEquals(old, ModelFileVersions.outdated(temporaryFolder.root, artifact))
         assertEquals(100L, ModelFileVersions.artifactFor(old, artifact).expectedBytes)
+        assertNull(ModelFileVersions.artifactFor(old, artifact).expectedSha256)
     }
 
     @Test

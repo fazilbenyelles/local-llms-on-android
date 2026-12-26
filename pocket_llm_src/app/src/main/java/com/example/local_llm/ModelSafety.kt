@@ -121,11 +121,26 @@ class ModelPreflightChecker(
 class ModelDownloadManifest(private val modelDirectory: File) {
     private val file = File(modelDirectory, "download_manifest.json")
 
-    fun expectedLength(fileName: String): Long? = readEntries().optLong(fileName, -1L).takeIf { it > 0L }
-
-    fun record(fileName: String, length: Long) {
+    fun expectedLength(fileName: String): Long? {
         val entries = readEntries()
-        entries.put(fileName, length)
+        val entry = entries.optJSONObject(fileName)
+        val length = entry?.optLong("length", -1L) ?: entries.optLong(fileName, -1L)
+        return length.takeIf { it > 0L }
+    }
+
+    fun hasVerifiedSha256(fileName: String, file: File, expectedSha256: String): Boolean {
+        val entry = readEntries().optJSONObject(fileName) ?: return false
+        return entry.optLong("length", -1L) == file.length() &&
+            entry.optLong("lastModified", -1L) == file.lastModified() &&
+            entry.optString("sha256").equals(expectedSha256, ignoreCase = true)
+    }
+
+    fun record(fileName: String, length: Long, sha256: String? = null, lastModified: Long? = null) {
+        val entries = readEntries()
+        val entry = JSONObject().put("length", length)
+        if (sha256 != null) entry.put("sha256", sha256.lowercase(java.util.Locale.ROOT))
+        if (lastModified != null) entry.put("lastModified", lastModified)
+        entries.put(fileName, entry)
         val temp = File(modelDirectory, "download_manifest.json.tmp")
         temp.writeText(entries.toString())
         if (file.exists()) file.delete()
@@ -151,7 +166,28 @@ class ModelFileValidator(private val resolver: ModelFileResolver) {
                 if (file.length() != descriptor.fileBytes) "The imported model file has changed." else null
             } else {
                 val installed = ModelFileVersions.artifactFor(file, artifact)
-                ModelArtifactInspector.findProblem(file, installed, manifest.expectedLength(installed.localFileName))
+                val expectedSha256 = installed.expectedSha256
+                if (expectedSha256 != null &&
+                    !manifest.hasVerifiedSha256(installed.localFileName, file, expectedSha256)
+                ) {
+                    if (!matchesSha256(file, expectedSha256)) {
+                        return ModelValidationResult(
+                            false,
+                            "${installed.localFileName} failed SHA-256 verification and may be corrupted."
+                        )
+                    }
+                    manifest.record(
+                        installed.localFileName,
+                        file.length(),
+                        expectedSha256,
+                        file.lastModified()
+                    )
+                }
+                ModelArtifactInspector.findProblem(
+                    file,
+                    installed,
+                    manifest.expectedLength(installed.localFileName)
+                )
             }
             if (problem != null) {
                 return ModelValidationResult(false, problem)

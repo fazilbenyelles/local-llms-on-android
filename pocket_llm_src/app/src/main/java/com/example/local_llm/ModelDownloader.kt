@@ -51,19 +51,47 @@ class ModelDownloader(
         onProgress: (ModelDownloadProgress) -> Unit
     ) {
         val targetFile = modelFileResolver.getDownloadedFile(descriptor, downloadFile.localFileName)
+        val modelDirectory = modelFileResolver.getModelDirectory(descriptor)
+        val manifest = ModelDownloadManifest(modelDirectory)
         if (targetFile.exists() && targetFile.length() > 0L) {
             val expectedBytes = downloadFile.expectedBytes
             if (expectedBytes != null && targetFile.length() != expectedBytes) {
-                targetFile.delete()
+                if (!targetFile.delete() && targetFile.exists()) {
+                    throw IOException("Could not remove incomplete ${downloadFile.localFileName}.")
+                }
             } else {
-                onProgress(
-                    ModelDownloadProgress(
-                        fileName = downloadFile.localFileName,
-                        bytesDownloaded = targetFile.length(),
-                        totalBytes = targetFile.length()
+                val expectedSha256 = downloadFile.expectedSha256
+                if (expectedSha256 != null && !manifest.hasVerifiedSha256(
+                        downloadFile.localFileName,
+                        targetFile,
+                        expectedSha256
                     )
-                )
-                return
+                ) {
+                    if (!matchesSha256(targetFile, expectedSha256)) {
+                        if (!targetFile.delete() && targetFile.exists()) {
+                            throw IOException(
+                                "SHA-256 verification failed for ${downloadFile.localFileName}, and the invalid model file could not be discarded."
+                            )
+                        }
+                    } else {
+                        manifest.record(
+                            downloadFile.localFileName,
+                            targetFile.length(),
+                            expectedSha256,
+                            targetFile.lastModified()
+                        )
+                    }
+                }
+                if (targetFile.exists()) {
+                    onProgress(
+                        ModelDownloadProgress(
+                            fileName = downloadFile.localFileName,
+                            bytesDownloaded = targetFile.length(),
+                            totalBytes = targetFile.length()
+                        )
+                    )
+                    return
+                }
             }
         }
 
@@ -115,6 +143,18 @@ class ModelDownloader(
                     throw IOException("Could not restart download of ${downloadFile.localFileName}.")
                 }
             }
+            val digest = downloadFile.expectedSha256?.let { MessageDigest.getInstance("SHA-256") }
+            if (digest != null && isResuming) {
+                tempFile.inputStream().buffered().use { input ->
+                    val buffer = ByteArray(DOWNLOAD_BUFFER_SIZE)
+                    while (true) {
+                        coroutineContext.ensureActive()
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        digest.update(buffer, 0, read)
+                    }
+                }
+            }
 
             val startingBytes = if (isResuming) resumeFromBytes else 0L
             val totalBytes = when {
@@ -145,6 +185,7 @@ class ModelDownloader(
                                     break
                                 }
 
+                                digest?.update(buffer, 0, read)
                                 output.write(buffer, 0, read)
                                 bytesCopied += read
 
@@ -173,6 +214,18 @@ class ModelDownloader(
                                     "Downloaded ${bytesCopied} bytes for ${downloadFile.localFileName}, expected ${expectedBytes} bytes."
                                 )
                             }
+                            downloadFile.expectedSha256?.let { expected ->
+                                if (!sha256DigestHex(checkNotNull(digest)).equals(expected, ignoreCase = true)) {
+                                    if (!tempFile.delete() && tempFile.exists()) {
+                                        throw IOException(
+                                            "SHA-256 verification failed for ${downloadFile.localFileName}, and the invalid partial file could not be discarded."
+                                        )
+                                    }
+                                    throw IOException(
+                                        "SHA-256 verification failed for ${downloadFile.localFileName}; the partial file was discarded."
+                                    )
+                                }
+                            }
                             onProgress(
                                 ModelDownloadProgress(
                                     fileName = downloadFile.localFileName,
@@ -185,7 +238,13 @@ class ModelDownloader(
                 }
             }
 
-            finishDownload(descriptor, downloadFile, tempFile, targetFile)
+            finishDownload(
+                descriptor,
+                downloadFile,
+                tempFile,
+                targetFile,
+                checksumVerified = downloadFile.expectedSha256 != null
+            )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -201,9 +260,10 @@ class ModelDownloader(
         descriptor: ModelDescriptor,
         downloadFile: ModelDownloadFile,
         tempFile: File,
-        targetFile: File
+        targetFile: File,
+        checksumVerified: Boolean = false
     ) {
-        downloadFile.expectedSha256?.let { expected ->
+        downloadFile.expectedSha256?.takeUnless { checksumVerified }?.let { expected ->
             if (!matchesSha256(tempFile, expected)) {
                 if (!tempFile.delete() && tempFile.exists()) {
                     throw IOException(
@@ -221,8 +281,12 @@ class ModelDownloader(
         if (!tempFile.renameTo(targetFile)) {
             throw IOException("Failed to move downloaded file into place: ${targetFile.absolutePath}")
         }
-        ModelDownloadManifest(modelFileResolver.getModelDirectory(descriptor))
-            .record(downloadFile.localFileName, targetFile.length())
+        ModelDownloadManifest(modelFileResolver.getModelDirectory(descriptor)).record(
+            downloadFile.localFileName,
+            targetFile.length(),
+            downloadFile.expectedSha256,
+            targetFile.lastModified()
+        )
     }
 
     private fun openConnection(
@@ -272,8 +336,11 @@ internal fun sha256File(file: File): String {
             digest.update(buffer, 0, count)
         }
     }
-    return digest.digest().joinToString("") { "%02x".format(it) }
+    return sha256DigestHex(digest)
 }
+
+private fun sha256DigestHex(digest: MessageDigest): String =
+    digest.digest().joinToString("") { "%02x".format(it) }
 
 internal fun matchesSha256(file: File, expectedSha256: String): Boolean =
     sha256File(file).equals(expectedSha256, ignoreCase = true)

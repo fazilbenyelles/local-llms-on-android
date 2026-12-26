@@ -29,7 +29,11 @@ object ModelFileVersions {
     /** The size check for [file], which may be the current file or the one it replaces. */
     fun artifactFor(file: File, artifact: ModelDownloadFile): ModelDownloadFile {
         val old = artifact.replaces?.takeIf { it.localFileName == file.name } ?: return artifact
-        return artifact.copy(localFileName = old.localFileName, expectedBytes = old.expectedBytes)
+        return artifact.copy(
+            localFileName = old.localFileName,
+            expectedBytes = old.expectedBytes,
+            expectedSha256 = null
+        )
     }
 
     private fun matches(file: File, expectedBytes: Long?): Boolean =
