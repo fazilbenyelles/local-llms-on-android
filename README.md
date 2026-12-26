@@ -5,6 +5,7 @@ Oria is an experimental Android app for chatting with local models and using app
 ## What works
 
 - Download supported models or import a compatible LiteRT-LM model, then chat locally. Device support and memory requirements vary by model.
+- Interrupted model downloads can resume. Partial HTTP responses are checked against the requested byte range and known file size before being appended; this is not a cryptographic integrity check.
 - Attach documents, images and audio; available processing depends on the selected model and build variant.
 - Configure OpenAI-compatible provider keys and remote agent profiles. When you approve a task, its text and assigned skills are sent to the selected provider. Keys are encrypted with Android Keystore and excluded from backup; the app does not supply keys.
 - Ask multiple remote agents in parallel, or approve local-agent delegation of distinct subtasks to two to four remote agents. Remote agents do not automatically receive history or attachments and cannot use tools.

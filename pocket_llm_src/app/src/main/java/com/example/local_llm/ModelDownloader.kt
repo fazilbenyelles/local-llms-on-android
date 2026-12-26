@@ -88,17 +88,29 @@ class ModelDownloader(
                 throw IOException("Download failed with HTTP $responseCode for ${descriptor.displayName}.")
             }
 
-            val isResuming = resumeFromBytes > 0L && responseCode == HttpURLConnection.HTTP_PARTIAL
+            val isPartial = responseCode == HttpURLConnection.HTTP_PARTIAL
+            val responseBytes = connection.contentLengthLong.takeIf { it >= 0L }
+            val rangeTotal = if (isPartial) {
+                validateDownloadContentRange(
+                    connection.getHeaderField("Content-Range"),
+                    resumeFromBytes,
+                    responseBytes,
+                    downloadFile.expectedBytes
+                )
+            } else {
+                null
+            }
+            val isResuming = resumeFromBytes > 0L && isPartial
             if (resumeFromBytes > 0L && !isResuming) {
-                tempFile.delete()
+                if (!tempFile.delete()) {
+                    throw IOException("Could not restart download of ${downloadFile.localFileName}.")
+                }
             }
 
             val startingBytes = if (isResuming) resumeFromBytes else 0L
-            val responseBytes = connection.contentLengthLong.takeIf { it > 0L }
             val totalBytes = when {
-                isResuming -> parseContentRangeTotal(connection.getHeaderField("Content-Range"))
-                    ?: responseBytes?.plus(startingBytes)
-                else -> responseBytes
+                isPartial -> rangeTotal
+                else -> responseBytes?.takeIf { it > 0L }
             }
 
             onProgress(
@@ -141,14 +153,6 @@ class ModelDownloader(
 
                             output.flush()
                             rawOutput.fd.sync()
-                            onProgress(
-                                ModelDownloadProgress(
-                                    fileName = downloadFile.localFileName,
-                                    bytesDownloaded = bytesCopied,
-                                    totalBytes = totalBytes ?: bytesCopied
-                                )
-                            )
-
                             if (totalBytes != null && bytesCopied != totalBytes) {
                                 throw IOException(
                                     "Downloaded ${bytesCopied} bytes for ${downloadFile.localFileName}, expected ${totalBytes} bytes."
@@ -160,6 +164,13 @@ class ModelDownloader(
                                     "Downloaded ${bytesCopied} bytes for ${downloadFile.localFileName}, expected ${expectedBytes} bytes."
                                 )
                             }
+                            onProgress(
+                                ModelDownloadProgress(
+                                    fileName = downloadFile.localFileName,
+                                    bytesDownloaded = bytesCopied,
+                                    totalBytes = totalBytes ?: bytesCopied
+                                )
+                            )
                         }
                     }
                 }
@@ -219,18 +230,25 @@ class ModelDownloader(
         }
     }
 
-    private fun parseContentRangeTotal(contentRange: String?): Long? {
-        if (contentRange.isNullOrBlank()) {
-            return null
-        }
+}
 
-        val totalStart = contentRange.lastIndexOf('/') + 1
-        if (totalStart <= 0 || totalStart >= contentRange.length) {
-            return null
-        }
-
-        return contentRange.substring(totalStart)
-            .toLongOrNull()
-            ?.takeIf { it > 0L }
+internal fun validateDownloadContentRange(
+    header: String?,
+    requestedStart: Long,
+    contentLength: Long?,
+    expectedBytes: Long?
+): Long {
+    val match = header?.let { Regex("""bytes (\d+)-(\d+)/(\d+)""").matchEntire(it.trim()) }
+        ?: throw IOException("Invalid Content-Range in model download response.")
+    val start = match.groupValues[1].toLongOrNull()
+    val end = match.groupValues[2].toLongOrNull()
+    val total = match.groupValues[3].toLongOrNull()
+    if (start == null || end == null || total == null || requestedStart < 0 ||
+        start != requestedStart || total <= 0 || end != total - 1 || start > end ||
+        (contentLength != null && contentLength != total - start) ||
+        (expectedBytes != null && total != expectedBytes)
+    ) {
+        throw IOException("Model download response does not match the requested range.")
     }
+    return total
 }
