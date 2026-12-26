@@ -74,8 +74,8 @@ android {
             }
         }
         getByName("github") {
-            jniLibs.srcDir(mobiInferJniLibs)
-            assets.srcDir(mobiInferLicenseAssets)
+            jniLibs.srcDir(mobiInferJniLibs.get().asFile)
+            assets.srcDir(mobiInferLicenseAssets.get().asFile)
         }
     }
 
