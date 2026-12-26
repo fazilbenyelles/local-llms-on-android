@@ -266,7 +266,11 @@ val prepareMobiInferRuntime by tasks.registering {
 
 tasks.matching {
     it.name.startsWith("mergeGithub") &&
-        (it.name.endsWith("NativeLibs") || it.name.endsWith("Assets"))
+        (
+            it.name.endsWith("NativeLibs") ||
+                it.name.endsWith("JniLibFolders") ||
+                it.name.endsWith("Assets")
+            )
 }.configureEach {
     dependsOn(prepareMobiInferRuntime)
 }
