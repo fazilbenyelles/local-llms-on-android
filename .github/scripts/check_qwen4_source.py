@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Verify the upstream Qwen4 Hexagon bundle metadata without downloading its weights."""
 
+import argparse
 import hashlib
+from pathlib import Path
 import re
 import sys
 import urllib.request
@@ -66,11 +68,19 @@ def fetch(path):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--write-checksums", type=Path)
+    args = parser.parse_args()
     entries = parse_checksums(fetch("SHA256SUMS").decode("utf-8", errors="strict"))
     validate_entries(entries)
     expert_manifest = fetch(EXPERT_MANIFEST)
     if hashlib.sha256(expert_manifest).hexdigest() != EXPECTED_EXPERT_MANIFEST_SHA256:
         raise ValueError("Expert manifest content does not match the pinned revision")
+    if args.write_checksums:
+        args.write_checksums.write_text(
+            "".join(f"{digest}  {path}\n" for path, digest in sorted(entries.items())),
+            encoding="utf-8",
+        )
     print(f"Qwen4 source verified: {len(entries)} entries and 40 expert layers.")
 
 

@@ -1,5 +1,10 @@
+import hashlib
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
+import check_qwen4_source
 from check_qwen4_source import (
     BACKBONE,
     DRAFT,
@@ -53,6 +58,27 @@ class Qwen4SourceTest(unittest.TestCase):
         del entries["experts-htp-tiled/layer_000.bin"]
         entries["experts-htp-tiled/layer_040.bin"] = "b" * 64
         validate_entries(entries)
+
+    def test_writes_checksums_only_after_verifying_metadata(self):
+        expert_data = b'{"entries":[]}'
+        expert_hash = hashlib.sha256(expert_data).hexdigest()
+        entries = self.valid_entries()
+        entries[EXPERT_MANIFEST] = expert_hash
+        checksums = "\n".join(f"{digest}  {path}" for path, digest in entries.items()).encode()
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "checksums.txt"
+            with patch.object(check_qwen4_source, "EXPECTED_EXPERT_MANIFEST_SHA256", expert_hash), \
+                 patch.object(check_qwen4_source, "fetch", side_effect=[checksums, expert_data]), \
+                 patch("sys.argv", ["check_qwen4_source.py", "--write-checksums", str(output)]):
+                check_qwen4_source.main()
+            self.assertEqual(entries, parse_checksums(output.read_text()))
+            output.unlink()
+            with patch.object(check_qwen4_source, "EXPECTED_EXPERT_MANIFEST_SHA256", expert_hash), \
+                 patch.object(check_qwen4_source, "fetch", side_effect=[checksums, b"changed"]), \
+                 patch("sys.argv", ["check_qwen4_source.py", "--write-checksums", str(output)]):
+                with self.assertRaises(ValueError):
+                    check_qwen4_source.main()
+            self.assertFalse(output.exists())
 
 
 if __name__ == "__main__":
