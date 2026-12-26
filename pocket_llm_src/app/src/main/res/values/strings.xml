@@ -273,6 +273,7 @@
     <string name="model_context_length_warning_title">Large context may exceed device memory</string>
     <string name="model_context_length_clamped">Set to %1$d tokens: this model takes %2$d to %3$d.</string>
     <string name="context_probe_gguf_message">The test does not run on GGUF models yet. GGUF models load at a safe size for this phone (about %1$d tokens) and step down by themselves if a size turns out too big.</string>
+    <string name="context_probe_mobiinfer_message">Automatic context testing is not supported by the Hexagon runtime. Qwen4 may apply a device-specific context cap; keep the default 16K setting for the first run.</string>
     <string name="model_context_length_probe_hint">Find maximum context runs a short test that measures what this phone really holds for this model.</string>
     <string name="model_context_length_warning_continue">Save anyway</string>
     <string name="model_context_length_measured_limit">Maximum context size measured on this phone: %1$d tokens. Larger values load at that size.</string>

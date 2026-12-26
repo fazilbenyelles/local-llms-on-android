@@ -19,6 +19,11 @@ val ModelDescriptor.license: ModelLicense?
             url = "$HF/$repoId",
             attribution = if (licenseLabel.contains("Llama", ignoreCase = true)) "Built with Llama" else null
         )
+        is MobiInferSpec -> ModelLicense(
+            label = "See model card; personal-use runtime",
+            url = "https://www.modelscope.cn/models/fengerhu1/Qwen4-35B-A3B-gguf-hexagon-q2k",
+            attribution = "Requires Qualcomm Hexagon HTP; runtime is not licensed for commercial use"
+        )
         is ImageGenSpec -> if (modelCardUrl == null && licenseLabel == "Your own file") null else ModelLicense(licenseLabel, modelCardUrl)
         // Imported files: the user supplied them and knows their license.
         is CustomLiteRtSpec -> if (downloadUrl.isNotEmpty()) {

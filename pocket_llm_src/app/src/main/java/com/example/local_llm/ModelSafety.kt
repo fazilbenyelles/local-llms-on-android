@@ -39,15 +39,33 @@ object ModelPreflightEvaluator {
                 "Not enough free storage to load ${descriptor.displayName}. Free at least ${formatBytes(storageHeadroom)} for runtime files."
             )
         }
+        if (descriptor is MobiInferSpec) {
+            val requiredDeviceMemory =
+                (MobiInferSpec.MIN_RAM_BUDGET_MB + 3_072L) * MIB
+            val requiredAvailableMemory =
+                (MobiInferSpec.MIN_RAM_BUDGET_MB + 2_560L) * MIB
+            if (
+                resources.totalMemoryBytes < requiredDeviceMemory ||
+                resources.availableMemoryBytes < requiredAvailableMemory
+            ) {
+                return ModelPreflightResult(
+                    ModelPreflightKind.BLOCKED,
+                    "Qwen4 needs at least 8.2 GiB of device RAM and about 7.6 GiB currently available to start safely."
+                )
+            }
+        }
 
         val backendOverhead = when (descriptor) {
             is OnnxQwenSpec -> 768L * MIB
             is GemmaLiteRtSpec, is QwenLiteRtSpec, is CustomLiteRtSpec -> 1024L * MIB
             is ImageGenSpec -> 512L * MIB
+            is MobiInferSpec -> 1024L * MIB
             // mmap'ed weights plus the KV cache and compute buffers.
             is GgufSpec -> 512L * MIB
         }
-        val estimatedWorkingSet = modelBytes + backendOverhead
+        val residentModelBytes =
+            if (descriptor is MobiInferSpec) MobiInferSpec.MIN_RAM_BUDGET_MB * MIB else modelBytes
+        val estimatedWorkingSet = residentModelBytes + backendOverhead
         val risky = resources.lowMemory ||
             resources.availableMemoryBytes < estimatedWorkingSet ||
             resources.totalMemoryBytes < estimatedWorkingSet + estimatedWorkingSet / 3L
@@ -56,7 +74,7 @@ object ModelPreflightEvaluator {
         return ModelPreflightResult(
             kind = ModelPreflightKind.READY,
             estimatedWorkingSetBytes = estimatedWorkingSet,
-            allowCpuFallback = descriptor is CustomLiteRtSpec || !risky
+            allowCpuFallback = descriptor is CustomLiteRtSpec || (descriptor !is MobiInferSpec && !risky)
         )
     }
 

@@ -117,7 +117,7 @@ internal class LocalAgentFeature(
         }
         return when (call.name) {
             "list_available_models" -> ModelRegistry.all
-                .filterNot { it is ImageGenSpec }
+                .filterNot { it is ImageGenSpec || it is MobiInferSpec }
                 .joinToString("\n") { "- ${it.displayName}" }
                 .ifBlank { "No chat models are available." }
             "get_device_info" -> "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}"

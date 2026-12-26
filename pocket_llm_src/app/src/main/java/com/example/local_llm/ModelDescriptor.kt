@@ -156,6 +156,31 @@ data class GgufSpec(
     ) + extraFiles
 )
 
+data class MobiInferSpec(
+    val modelName: String,
+    val displayNameOverride: String,
+    val backboneFile: String,
+    val expertsDirectory: String,
+    val defaultSystemInstruction: String,
+    val downloadSizeLabel: String,
+    val recommendationLabel: String,
+    val estimatedDownloadBytes: Long,
+    val downloadArtifacts: List<ModelDownloadFile>
+) : ModelDescriptor(
+    id = modelName.lowercase(),
+    displayName = displayNameOverride,
+    supportsThinking = true,
+    backendLabel = "Hexagon HTP",
+    sizeLabel = downloadSizeLabel,
+    deviceRecommendation = recommendationLabel,
+    approxDownloadBytes = estimatedDownloadBytes,
+    downloadFiles = downloadArtifacts
+) {
+    companion object {
+        const val MIN_RAM_BUDGET_MB = 5_200
+    }
+}
+
 /** Samplers used by stable-diffusion.cpp; [native] is its sample_method_t value. */
 enum class ImageSampler(val native: Int) {
     EULER_A(1),
@@ -485,11 +510,13 @@ object ModelRegistry {
         recommendationLabel = "Pro. For the translator only: a mid-size model for 50 languages; no Portuguese, Turkish, Ukrainian or Kannada"
     )
 
+    val qwen4MobiInfer = Qwen4MobiInferCatalog.spec
+
     private val builtInModels = listOf(
         gemma4E4B, gemma4E2B, deepSeekR1DistillQwen15BLiteRt,
         qwen35FourBGguf, phi4MiniGguf, llama32ThreeBGguf, qwen35TwoBGguf, qwen35SmallGguf,
         indexTranslate2BGguf, milmmt1BGguf, plamoTranslate08BGguf, plamoTranslate2BGguf,
-        qwen3LiteRt, qwen3, qwen25
+        qwen3LiteRt, qwen3, qwen25, qwen4MobiInfer
     )
     @Volatile private var customModels: List<ModelDescriptor> = emptyList()
 
@@ -500,7 +527,13 @@ object ModelRegistry {
     }
 
     val all: List<ModelDescriptor>
-        get() = (builtInModels + customModels).filter { it !is GgufSpec || ggufEngineAbi }
+        get() = (builtInModels + customModels).filter { descriptor ->
+            when (descriptor) {
+                is GgufSpec -> ggufEngineAbi
+                is MobiInferSpec -> MobiInferFeature.isDeviceSupported
+                else -> true
+            }
+        }
 
     /** Models the user added (Hugging Face or a file on the phone), as far as this phone can run them. */
     val custom: List<ModelDescriptor>
@@ -538,6 +571,7 @@ val ModelDescriptor.primaryModelFileName: String
         is CustomLiteRtSpec -> modelAssetName
         is ImageGenSpec -> modelFile.localFileName
         is GgufSpec -> fileName
+        is MobiInferSpec -> backboneFile
     }
 
 val ModelDescriptor.defaultInstruction: String
@@ -548,4 +582,5 @@ val ModelDescriptor.defaultInstruction: String
         is CustomLiteRtSpec -> InstructionPreset.default.instruction
         is ImageGenSpec -> ""
         is GgufSpec -> defaultSystemInstruction
+        is MobiInferSpec -> defaultSystemInstruction
     }

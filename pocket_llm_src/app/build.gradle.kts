@@ -14,6 +14,13 @@ plugins {
 }
 
 val liteRtLmVersion = "0.19.1"
+val mobiInferRuntimeVersion = "0.5.12"
+val mobiInferApkSha256 = "20f4fbac52f8874ef2f4e59ebbf8803b7ee10ed482296efdb635c9fee8945642"
+val mobiInferApk = layout.buildDirectory.file(
+    "downloads/MobiInfer-Android-v$mobiInferRuntimeVersion.apk"
+)
+val mobiInferJniLibs = layout.buildDirectory.dir("generated/mobi-infer/jniLibs")
+val mobiInferLicenseAssets = layout.buildDirectory.dir("generated/mobi-infer/assets")
 
 // LAN server / OpenAI-compatible API, compiled when src/lan exists.
 val hasLanServer = file("src/lan").isDirectory
@@ -65,6 +72,10 @@ android {
                 kotlin.srcDir("src/mlkit/java")
             }
         }
+        getByName("github") {
+            jniLibs.srcDir(mobiInferJniLibs)
+            assets.srcDir(mobiInferLicenseAssets)
+        }
     }
 
     buildTypes {
@@ -110,6 +121,153 @@ androidComponents {
         variant.applicationId.set("io.github.dineshsoudagar.pocketllm.debug.$channel")
         variant.manifestPlaceholders.put("appLabel", "Oria ($channel)")
     }
+}
+
+val prepareMobiInferRuntime by tasks.registering {
+    group = "verification"
+    description = "Pins MobiInfer v$mobiInferRuntimeVersion, extracts only its text-runtime ARM64 libraries, and includes license notices."
+    inputs.property("mobiInferRuntimeVersion", mobiInferRuntimeVersion)
+    inputs.property("mobiInferApkSha256", mobiInferApkSha256)
+    outputs.file(mobiInferApk)
+    outputs.dir(mobiInferJniLibs)
+    outputs.dir(mobiInferLicenseAssets)
+
+    doLast {
+        fun sha256(file: File): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().buffered().use { input ->
+                val buffer = ByteArray(1024 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            return digest.digest().joinToString("") { "%02x".format(it) }
+        }
+
+        val apk = mobiInferApk.get().asFile
+        if (!apk.isFile || sha256(apk) != mobiInferApkSha256) {
+            val temporaryApk = File(apk.parentFile, apk.name + ".tmp")
+            temporaryApk.parentFile.mkdirs()
+            java.net.URL(
+                "https://github.com/IPADS-SAI/Mobiinfer-Android/releases/download/" +
+                    "v$mobiInferRuntimeVersion/MobiInfer-Android-v$mobiInferRuntimeVersion.apk"
+            ).openConnection().apply {
+                connectTimeout = 30_000
+                readTimeout = 120_000
+            }.getInputStream().use { input ->
+                temporaryApk.outputStream().buffered().use { destination -> input.copyTo(destination) }
+            }
+            check(sha256(temporaryApk) == mobiInferApkSha256) {
+                "MobiInfer v$mobiInferRuntimeVersion APK failed its pinned SHA-256 check."
+            }
+            Files.move(
+                temporaryApk.toPath(),
+                apk.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE
+            )
+        }
+
+        val requiredLibraries = setOf(
+            "libggml-base.so",
+            "libggml-cpu-v86.so",
+            "libggml-cpu.so",
+            "libggml-hexagon.so",
+            "libggml-htp-v73.so",
+            "libggml-htp-v75.so",
+            "libggml-htp-v79.so",
+            "libggml-htp-v81.so",
+            "libggml-htp-v85.so",
+            "libggml-vulkan.so",
+            "libggml.so",
+            "libkleidiai.so",
+            "libllama-common.so",
+            "libllama.so",
+            "libmobiinfer.so",
+            "libmtmd.so",
+            "libomni.so",
+            "libomp.so"
+        )
+        val nativeOutput = mobiInferJniLibs.get().asFile.resolve("arm64-v8a")
+        nativeOutput.deleteRecursively()
+        check(nativeOutput.mkdirs()) { "Could not create the generated MobiInfer native-library directory." }
+        ZipFile(apk).use { archive ->
+            requiredLibraries.forEach { library ->
+                val entry = checkNotNull(archive.getEntry("lib/arm64-v8a/$library")) {
+                    "MobiInfer v$mobiInferRuntimeVersion is missing required ARM64 library $library."
+                }
+                val output = nativeOutput.resolve(library)
+                archive.getInputStream(entry).use { input ->
+                    output.outputStream().buffered().use { destination -> input.copyTo(destination) }
+                }
+                val header = ByteArray(4)
+                output.inputStream().use { it.read(header) }
+                check(header.contentEquals(byteArrayOf(0x7f, 0x45, 0x4c, 0x46))) {
+                    "MobiInfer runtime entry $library is not an ELF library."
+                }
+            }
+            check(archive.getEntry("lib/arm64-v8a/libggml-htp-v73.so") != null) {
+                "MobiInfer Hexagon HTP runtime libraries are missing."
+            }
+        }
+
+        val licenseFiles = mapOf(
+            "MobiInfer-LICENSE.txt" to (
+                "LICENSE" to "59b4207ba036df7992e6a7f9e9aeae54a7b1310c9397feb778fc02c01aaca7e8"
+                ),
+            "MobiInfer-Android-App-LICENSE.txt" to (
+                "Android-App/LICENSE" to "95d211f72b22bc863a4ba348754dc595da30686620d126732f4551ad3ec964c9"
+                ),
+            "MobiInfer-THIRD-PARTY-NOTICES.md" to (
+                "THIRD_PARTY_NOTICES.md" to "19c0e96e5ee9762126efbcbdfb7dcd21a9f7fa95d05c79e65e5197467b352e17"
+                ),
+            "LICENSE-llamacpp.txt" to (
+                "licenses/LICENSE-llamacpp" to "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d"
+                ),
+            "LICENSE-jsonhpp.txt" to (
+                "licenses/LICENSE-jsonhpp" to "c0d068392ea65358b798b8c165103560f06e9e3b38c4ab4e2d8810a7b931af86"
+                ),
+            "LICENSE-httplib.txt" to (
+                "licenses/LICENSE-httplib" to "f8c53951438545b8ed61176d9071bd1039e81502f9ec9590b85ccd5c71a08473"
+                ),
+            "LICENSE-curl.txt" to (
+                "licenses/LICENSE-curl" to "55467d323c2e3de4eb87ab345799b25e6f0967a8cfae0b70f36c2a42c0cfc931"
+                ),
+            "LICENSE-linenoise.txt" to (
+                "licenses/LICENSE-linenoise" to "211358a422262efacbd4618154d97ab2e28aea15265aaebf1d58ffb3a775b1af"
+                )
+        )
+        val licenseOutput = mobiInferLicenseAssets.get().asFile.resolve("legal/mobiinfer")
+        check(licenseOutput.mkdirs() || licenseOutput.isDirectory) {
+            "Could not create the generated MobiInfer license directory."
+        }
+        licenseFiles.forEach { (fileName, source) ->
+            val (path, expectedSha256) = source
+            val content = java.net.URL(
+                "https://raw.githubusercontent.com/IPADS-SAI/Mobiinfer-Android/" +
+                    "v$mobiInferRuntimeVersion/$path"
+            ).openConnection().apply {
+                connectTimeout = 30_000
+                readTimeout = 60_000
+            }.getInputStream().use { it.readBytes() }
+            val actualSha256 = MessageDigest.getInstance("SHA-256")
+                .digest(content)
+                .joinToString("") { "%02x".format(it) }
+            check(actualSha256 == expectedSha256) {
+                "MobiInfer license file $path failed its pinned SHA-256 check."
+            }
+            licenseOutput.resolve(fileName).writeBytes(content)
+        }
+    }
+}
+
+tasks.matching {
+    it.name.startsWith("mergeGithub") &&
+        (it.name.endsWith("NativeLibs") || it.name.endsWith("Assets"))
+}.configureEach {
+    dependsOn(prepareMobiInferRuntime)
 }
 
 val sherpaOnnxSource by configurations.creating {

@@ -7381,16 +7381,22 @@ open class PocketChatActivity : AppCompatActivity(), ProFeatureLauncher {
         // This page covers the chat, so its messages show here, not in the chat's message strip.
         fun pageMessage(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
         val contextTestButton: Button = dialogView.findViewById(R.id.modelContextTestButton)
-        val canProbe = ContextProbeFeature.isAvailable && descriptor !is OnnxQwenSpec && descriptor !is GgufSpec
-        // Shown whenever the test exists; GGUF models cannot run it yet, so it is greyed out with a note.
+        val canProbe = ContextProbeFeature.isAvailable && descriptor !is OnnxQwenSpec &&
+            descriptor !is GgufSpec && descriptor !is MobiInferSpec
+        // Shown whenever the test exists; unsupported backends are disabled with an explanation.
         contextTestButton.visibility = if (ContextProbeFeature.isAvailable && descriptor !is OnnxQwenSpec) View.VISIBLE else View.GONE
         dialogView.findViewById<View>(R.id.modelContextTestNote).visibility =
             if (contextTestButton.visibility == View.VISIBLE && !canProbe) View.VISIBLE else View.GONE
         contextTestButton.setOnClickListener {
             if (!canProbe) {
+                val message = if (descriptor is MobiInferSpec) {
+                    getString(R.string.context_probe_mobiinfer_message)
+                } else {
+                    getString(R.string.context_probe_gguf_message, estimatedDeviceLimit)
+                }
                 MaterialAlertDialogBuilder(this)
                     .setTitle(R.string.context_probe_button)
-                    .setMessage(getString(R.string.context_probe_gguf_message, estimatedDeviceLimit))
+                    .setMessage(message)
                     .setPositiveButton(android.R.string.ok, null)
                     .show()
                 return@setOnClickListener

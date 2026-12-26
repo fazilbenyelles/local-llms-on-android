@@ -142,6 +142,12 @@ class PersistentChatController(
             is ImageGenSpec -> throw IllegalArgumentException("${modelDescriptor.displayName} is not a chat model.")
             is GgufSpec -> LlamaFeature.instance?.createBackend(appContext, modelDescriptor, modelFileResolver, modelRuntimeSettings)
                 ?: throw IllegalArgumentException("${modelDescriptor.displayName} is not supported without the llama feature.")
+            is MobiInferSpec -> MobiInferFeature.instance?.createBackend(
+                appContext,
+                modelDescriptor,
+                modelFileResolver,
+                modelRuntimeSettings
+            ) ?: throw IllegalArgumentException("${modelDescriptor.displayName} is not supported in this app build.")
         }
     }
 

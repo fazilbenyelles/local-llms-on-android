@@ -32,6 +32,19 @@ class ContextMemoryGuard(context: Context) {
             return ContextDecision(requestedTokens, requestedTokens, requestedTokens, null)
         }
         recoverInterruptedRun()
+        if (descriptor is MobiInferSpec) {
+            val maxTokens = ModelRuntimeSettingsLimits.maxFor(descriptor)
+            val measured = measuredLimit(descriptor.id)
+            val deviceLimit = measured ?: maxTokens
+            val learned = learnedLimit(descriptor.id)
+            return ContextDecision(
+                requestedTokens = requestedTokens,
+                effectiveTokens = minOf(requestedTokens, deviceLimit, learned ?: Int.MAX_VALUE),
+                deviceLimitTokens = deviceLimit,
+                learnedLimitTokens = learned,
+                deviceLimitMeasured = measured != null
+            )
+        }
         val memoryInfo = ActivityManager.MemoryInfo()
         appContext.getSystemService(ActivityManager::class.java).getMemoryInfo(memoryInfo)
         return ContextMemoryBudget.decide(
