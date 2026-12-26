@@ -104,7 +104,7 @@ def main():
     if hashlib.sha256(expert_manifest).hexdigest() != EXPECTED_EXPERT_MANIFEST_SHA256:
         raise ValueError("Expert manifest content does not match the pinned revision")
     layers = sorted(path for path in entries if path.startswith("experts-htp-tiled/layer_"))
-    runtime_files = [BACKBONE, DRAFT, *layers]
+    runtime_files = [BACKBONE, DRAFT, EXPERT_MANIFEST, *layers]
     runtime_bytes = 0
     for path in runtime_files:
         size = probe_artifact(path)

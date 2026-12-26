@@ -82,9 +82,10 @@ class Qwen4SourceTest(unittest.TestCase):
             with patch.object(check_qwen4_source, "EXPECTED_EXPERT_MANIFEST_SHA256", expert_hash), \
                  patch.object(check_qwen4_source, "EXPECTED_CHECKSUMS_SHA256", pinned_checksums), \
                  patch.object(check_qwen4_source, "fetch", side_effect=[checksums, expert_data]), \
-                 patch.object(check_qwen4_source, "probe_artifact", return_value=123), \
+                 patch.object(check_qwen4_source, "probe_artifact", return_value=123) as probe_artifact, \
                  patch("sys.argv", ["check_qwen4_source.py", "--write-checksums", str(output)]):
                 check_qwen4_source.main()
+            self.assertEqual(43, probe_artifact.call_count)
             self.assertEqual(entries, parse_checksums(output.read_text()))
             output.unlink()
             with patch.object(check_qwen4_source, "EXPECTED_EXPERT_MANIFEST_SHA256", expert_hash), \
