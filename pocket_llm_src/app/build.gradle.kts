@@ -1,5 +1,6 @@
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.net.URL
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
@@ -150,7 +151,7 @@ val prepareMobiInferRuntime by tasks.registering {
         if (!apk.isFile || sha256(apk) != mobiInferApkSha256) {
             val temporaryApk = File(apk.parentFile, apk.name + ".tmp")
             temporaryApk.parentFile.mkdirs()
-            java.net.URL(
+            URL(
                 "https://github.com/IPADS-SAI/Mobiinfer-Android/releases/download/" +
                     "v$mobiInferRuntimeVersion/MobiInfer-Android-v$mobiInferRuntimeVersion.apk"
             ).openConnection().apply {
@@ -245,7 +246,7 @@ val prepareMobiInferRuntime by tasks.registering {
         }
         licenseFiles.forEach { (fileName, source) ->
             val (path, expectedSha256) = source
-            val content = java.net.URL(
+            val content = URL(
                 "https://raw.githubusercontent.com/IPADS-SAI/Mobiinfer-Android/" +
                     "v$mobiInferRuntimeVersion/$path"
             ).openConnection().apply {
